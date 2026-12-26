@@ -1,0 +1,27 @@
+# Dependencies & build outputs
+FE/node_modules/
+FE/.next/
+FE/out/
+backend/vendor/
+backend/storage/logs/*.log
+backend/.env
+
+# AI training datasets & heavy artifacts (keep ai_service/models/best.pt)
+ai_service/dataset/
+ai_service/runs/
+ai_service/outputs/
+ai_service/__pycache__/
+ai_service/yolov8n.pt
+ai_service/yolo26n.pt
+ai_service/best.pt
+
+# Local thesis & working folders (not needed for production deploy)
+scratch/
+smollan_2026_master/
+diagrams/
+*.docx
+*.doc
+*.pdf
+*.zip
+.DS_Store
+Thumbs.db

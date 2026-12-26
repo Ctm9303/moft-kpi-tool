@@ -1,0 +1,9 @@
+__pycache__/
+dataset/
+runs/
+outputs/
+scripts/
+*.pyc
+yolov8n.pt
+yolo26n.pt
+best.pt

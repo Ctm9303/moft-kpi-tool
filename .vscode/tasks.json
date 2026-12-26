@@ -1,0 +1,47 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "1. Chay Backend Laravel (Port 8000)",
+      "type": "shell",
+      "command": "$env:PATH = 'C:\\wamp64\\bin\\php\\php8.2.29;' + $env:PATH; php artisan serve --port=8000",
+      "options": {
+        "cwd": "${workspaceFolder}/backend"
+      },
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": {
+        "group": "servers",
+        "panel": "new",
+        "reveal": "always"
+      }
+    },
+    {
+      "label": "2. Chay Frontend Next.js (Port 3000)",
+      "type": "shell",
+      "command": "npm run dev",
+      "options": {
+        "cwd": "${workspaceFolder}/FE"
+      },
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": {
+        "group": "servers",
+        "panel": "new",
+        "reveal": "always"
+      }
+    },
+    {
+      "label": "Chay Toan Bo He Thong (Backend + Frontend)",
+      "dependsOn": [
+        "1. Chay Backend Laravel (Port 8000)",
+        "2. Chay Frontend Next.js (Port 3000)"
+      ],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    }
+  ]
+}
