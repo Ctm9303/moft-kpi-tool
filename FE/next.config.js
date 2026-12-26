@@ -1,6 +1,9 @@
 /** @type {import('next').NextConfig} */
 const backendUrl = (process.env.BACKEND_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
-const aiServiceUrl = (process.env.AI_SERVICE_URL || "http://127.0.0.1:8001").replace(/\/+$/, "");
+const rawAiUrl = (process.env.AI_SERVICE_URL || "http://127.0.0.1:8001").replace(/\/+$/, "");
+const aiDestinationBase = rawAiUrl.includes(".hf.space")
+  ? `${rawAiUrl}/gradio_api/moft`
+  : rawAiUrl;
 
 const nextConfig = {
   reactStrictMode: true,
@@ -15,7 +18,7 @@ const nextConfig = {
       },
       {
         source: "/ai-api/:path*",
-        destination: `${aiServiceUrl}/:path*`,
+        destination: `${aiDestinationBase}/:path*`,
       },
     ];
   },
