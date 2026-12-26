@@ -14,9 +14,9 @@ export default function PortalLayout({
 }) {
   return (
     <AuthGuard allowedRoles={["KAS", "ADMIN", "AUDITOR", "MER"]}>
-      <div className="min-h-screen bg-[#dce9f8] flex justify-center selection:bg-purple-600 selection:text-white">
-        {/* Mobile-first wrapper constrained to mobile container or responsive on mobile devices */}
-        <div className="w-full max-w-md sm:max-w-lg min-h-screen bg-[#f4f8fd] shadow-2xl flex flex-col relative border-x border-slate-200">
+      <div className="min-h-[100dvh] bg-slate-100 sm:bg-[#dce9f8] flex justify-center selection:bg-emerald-600 selection:text-white">
+        {/* Responsive mobile-first container: full width on phone, centered app card on tablet/desktop */}
+        <div className="w-full sm:max-w-lg md:max-w-2xl min-h-[100dvh] bg-[#f4f8fd] sm:shadow-2xl flex flex-col relative sm:border-x border-slate-200">
           {children}
         </div>
       </div>

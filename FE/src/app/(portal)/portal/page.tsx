@@ -166,7 +166,7 @@ export default function PortalHomePage() {
   const isNextDraft = Boolean(nextOutlet && "status" in nextOutlet && nextOutlet.status === "DRAFT");
 
   return (
-    <div className="flex-1 flex flex-col justify-between bg-slate-50 min-h-screen pb-16">
+    <div className="flex-1 flex flex-col justify-between bg-slate-50 min-h-[100dvh] pb-20">
       {/* =====================================================================
           HEADER EMERALD PRO (PHƯƠNG ÁN A - HEINEKEN EMERALD PRO)
       ===================================================================== */}
@@ -301,7 +301,7 @@ export default function PortalHomePage() {
           <h2 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider mb-2.5">
             Chức năng tác nghiệp
           </h2>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <Link
               href="/portal/tasks"
               className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-xs hover:border-emerald-400 hover:shadow-md transition flex items-center gap-3"
@@ -484,7 +484,7 @@ export default function PortalHomePage() {
       {/* =====================================================================
           BOTTOM NAVIGATION BAR (CHUẨN APP DI ĐỘNG EMERALD PRO)
       ===================================================================== */}
-      <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white border-t border-slate-200 px-3 py-2 grid grid-cols-4 text-center text-[10px] font-bold text-slate-500 z-30 shadow-lg">
+      <nav className="fixed bottom-0 left-0 right-0 w-full sm:max-w-lg md:max-w-2xl mx-auto bg-white/95 backdrop-blur-md border-t border-slate-200 px-3 py-2 grid grid-cols-4 text-center text-[10px] font-bold text-slate-500 z-30 shadow-lg">
         <Link href="/portal" className="flex flex-col items-center gap-0.5 text-emerald-700">
           <Home className="w-4 h-4" />
           <span>Trang chủ</span>

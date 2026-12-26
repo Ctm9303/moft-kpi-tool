@@ -76,16 +76,16 @@ export function HeiviewHeader() {
         </div>
 
         {/* Right Controls */}
-        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full lg:w-auto">
           {/* Search input */}
-          <div className="relative flex-1 sm:flex-initial">
+          <div className="relative w-full sm:w-auto sm:flex-initial">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Tìm mã CH, tên cửa hàng, địa chỉ..."
-              className="w-full sm:w-64 pl-9 pr-8 py-2 text-xs rounded-xl bg-white/10 text-white placeholder-slate-400 border border-white/15 focus:bg-white focus:text-slate-900 focus:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-400/60 transition-all font-medium"
+              className="w-full sm:w-60 lg:w-64 pl-9 pr-8 py-2 text-xs rounded-xl bg-white/10 text-white placeholder-slate-400 border border-white/15 focus:bg-white focus:text-slate-900 focus:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-400/60 transition-all font-medium"
             />
             {searchTerm && (
               <button
@@ -99,60 +99,64 @@ export function HeiviewHeader() {
             )}
           </div>
 
-          {/* Filter button */}
-          <button
-            type="button"
-            onClick={() => setIsFilterOpen(!isFilterOpen)}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer border ${
-              hasActiveFilters
-                ? "bg-emerald-500 text-white border-emerald-400 shadow-md shadow-emerald-900/40"
-                : "bg-white/10 text-slate-100 border-white/15 hover:bg-white/20"
-            }`}
-          >
-            <Filter className="w-3.5 h-3.5" />
-            <span>Bộ lọc</span>
-            {hasActiveFilters && (
-              <span className="w-2 h-2 rounded-full bg-amber-300 animate-pulse" />
-            )}
-          </button>
+          <div className="flex items-center justify-between sm:justify-start gap-2 w-full sm:w-auto">
+            <div className="flex items-center gap-2">
+              {/* Filter button */}
+              <button
+                type="button"
+                onClick={() => setIsFilterOpen(!isFilterOpen)}
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer border ${
+                  hasActiveFilters
+                    ? "bg-emerald-500 text-white border-emerald-400 shadow-md shadow-emerald-900/40"
+                    : "bg-white/10 text-slate-100 border-white/15 hover:bg-white/20"
+                }`}
+              >
+                <Filter className="w-3.5 h-3.5" />
+                <span>Bộ lọc</span>
+                {hasActiveFilters && (
+                  <span className="w-2 h-2 rounded-full bg-amber-300 animate-pulse" />
+                )}
+              </button>
 
-          {/* Export KPI */}
-          <button
-            type="button"
-            onClick={() => setIsExportKpiOpen(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-[#008a36] to-[#00a844] hover:from-[#00702a] hover:to-[#008a36] text-white transition-all shadow-md shadow-emerald-950/40 cursor-pointer border border-emerald-400/30"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Xuất KPI</span>
-          </button>
-
-          {/* User pill */}
-          <div className="flex items-center gap-1.5 pl-2 ml-0.5 border-l border-white/15">
-            <div className="hidden md:flex items-center gap-2 pr-1">
-              <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-emerald-500 to-teal-400 text-[#021226] font-black text-[11px] flex items-center justify-center shadow-xs">
-                {userName.charAt(0).toUpperCase()}
-              </div>
-              <div className="flex flex-col leading-tight">
-                <span className="text-xs font-bold text-white max-w-[110px] truncate">{userName}</span>
-                <span className="text-[10px] text-emerald-300/90 font-semibold">{userRole}</span>
-              </div>
+              {/* Export KPI */}
+              <button
+                type="button"
+                onClick={() => setIsExportKpiOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-[#008a36] to-[#00a844] hover:from-[#00702a] hover:to-[#008a36] text-white transition-all shadow-md shadow-emerald-950/40 cursor-pointer border border-emerald-400/30"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Xuất KPI</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setIsChangePwdOpen(true)}
-              className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-amber-300 hover:text-amber-200 transition-colors cursor-pointer"
-              title="Đổi mật khẩu cá nhân"
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="p-2 rounded-xl bg-white/5 hover:bg-rose-500/20 text-slate-300 hover:text-rose-300 transition-colors cursor-pointer"
-              title="Đăng xuất"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-            </button>
+
+            {/* User pill */}
+            <div className="flex items-center gap-1.5 pl-2 ml-0.5 border-l border-white/15">
+              <div className="hidden md:flex items-center gap-2 pr-1">
+                <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-emerald-500 to-teal-400 text-[#021226] font-black text-[11px] flex items-center justify-center shadow-xs">
+                  {userName.charAt(0).toUpperCase()}
+                </div>
+                <div className="flex flex-col leading-tight">
+                  <span className="text-xs font-bold text-white max-w-[110px] truncate">{userName}</span>
+                  <span className="text-[10px] text-emerald-300/90 font-semibold">{userRole}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsChangePwdOpen(true)}
+                className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-amber-300 hover:text-amber-200 transition-colors cursor-pointer"
+                title="Đổi mật khẩu cá nhân"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="p-2 rounded-xl bg-white/5 hover:bg-rose-500/20 text-slate-300 hover:text-rose-300 transition-colors cursor-pointer"
+                title="Đăng xuất"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </div>
       </div>

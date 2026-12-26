@@ -432,7 +432,7 @@ export default function PortalTasksPage() {
       </main>
 
       {/* 4. Bottom Navigation Bar - Heineken Emerald Pro */}
-      <nav className="fixed bottom-0 inset-x-0 max-w-md sm:max-w-lg mx-auto bg-white border-t border-slate-200 text-slate-500 z-30 grid grid-cols-4 py-2 text-center text-[10px] font-bold shadow-lg">
+      <nav className="fixed bottom-0 inset-x-0 w-full sm:max-w-lg md:max-w-2xl mx-auto bg-white/95 backdrop-blur-md border-t border-slate-200 text-slate-500 z-30 grid grid-cols-4 py-2 text-center text-[10px] font-bold shadow-lg">
         <Link href="/portal" className="flex flex-col items-center gap-0.5 hover:text-emerald-700">
           <Home className="w-4 h-4" />
           <span>Trang chủ</span>

@@ -1162,8 +1162,131 @@ export default function HeiviewDashboardPage() {
         </div>
       </div>
 
-      {/* Table Container */}
-      <div className="w-full overflow-hidden rounded-2xl border border-slate-200/90 shadow-sm bg-white">
+      {/* Mobile Responsive Card View (< md) */}
+      <div className="md:hidden space-y-3">
+        {paginatedStores.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center space-y-2 shadow-xs">
+            <p className="text-sm font-bold text-slate-700">
+              {stores.length === 0
+                ? "Chưa có cửa hàng nào được QC phê duyệt hiển thị trên HeiView"
+                : "Không tìm thấy cửa hàng nào phù hợp với bộ lọc."}
+            </p>
+            <p className="text-xs text-slate-500">
+              {stores.length === 0
+                ? "Quy trình: Import Cửa hàng → Phân bổ ToVisit / Nhân viên → KAS khảo sát → Auditor duyệt (Approved)."
+                : "Hãy thử đổi tiêu chí hoặc xóa bộ lọc."}
+            </p>
+          </div>
+        ) : (
+          paginatedStores.map((store) => {
+            const isExpanded = expandedRowId === store.id;
+            const hasTarget = (store as any).hasTarget !== false;
+            return (
+              <div
+                key={`mobile-${store.id}`}
+                className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden"
+              >
+                <div className="p-3.5 flex items-start gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={store.imgUrl}
+                    alt={store.name}
+                    className="w-16 h-16 rounded-xl object-cover border border-slate-200 shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                        {store.tier}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        {store.area}
+                      </span>
+                      {hasTarget && (
+                        <span
+                          className={`ml-auto inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                            store.perfectStore
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : "bg-rose-50 text-rose-700 border-rose-200"
+                          }`}
+                        >
+                          {store.perfectStore ? "✓ ĐẠT" : "✕ RỚT"}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="font-bold text-sm text-slate-900 leading-snug">
+                      {store.name}
+                    </h3>
+                    <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
+                      #{store.id} • {store.fullAddress}
+                    </p>
+                    <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-slate-100 text-[11px]">
+                      <span className="text-slate-600 font-medium truncate">
+                        KAS: <strong>{store.saleName}</strong>
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <a
+                          href={`https://www.google.com/maps?q=${store.lat},${store.lng}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="p-1.5 rounded-lg bg-blue-50 text-blue-600"
+                          title="Google Maps"
+                        >
+                          <MapPin className="w-3.5 h-3.5" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => toggleRow(store.id)}
+                          className="px-2.5 py-1 rounded-lg bg-[#00702a] text-white font-bold text-[11px] cursor-pointer"
+                        >
+                          {isExpanded ? "Thu gọn" : "Xem KPI"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {isExpanded && (
+                  <div className="bg-gradient-to-b from-[#061838] to-[#030e24] text-white p-3.5 space-y-3 border-t border-emerald-500/30">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className={`rounded-xl p-2.5 text-center ${store.perfectStore ? "bg-emerald-600" : "bg-rose-600"}`}>
+                        <div className="text-[10px] uppercase text-white/80 font-semibold">Perfect Store</div>
+                        <div className="text-base font-black">{store.perfectStore ? "ĐẠT" : "RỚT"}</div>
+                      </div>
+                      <div className="rounded-xl p-2.5 text-center bg-white text-slate-900">
+                        <div className="text-[10px] uppercase text-slate-500 font-bold">FS (%)</div>
+                        <div className="text-base font-black text-emerald-600">
+                          {store.fsActual ?? 55}/{store.targetFs || 50}
+                        </div>
+                      </div>
+                      <div className="rounded-xl p-2.5 text-center bg-white text-slate-900">
+                        <div className="text-[10px] uppercase text-slate-500 font-bold">NND</div>
+                        <div className="text-base font-black text-emerald-600">
+                          {typeof store.nndPassed === "number" ? `${store.nndPassed}/${store.nndTotal || 7}` : "ĐẠT"}
+                        </div>
+                      </div>
+                      <div className="rounded-xl p-2.5 text-center bg-white text-slate-900">
+                        <div className="text-[10px] uppercase text-slate-500 font-bold">Price Com</div>
+                        <div className="text-base font-black text-slate-800">
+                          {store.pricePassed ?? 6}/{store.priceTotal ?? 6}
+                        </div>
+                      </div>
+                    </div>
+                    <StoreFeedbackPanel
+                      outletId={String(store.id)}
+                      storeName={store.name}
+                      viewerRole="CLIENT"
+                      theme="dark"
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Desktop Table Container (md+) */}
+      <div className="hidden md:block w-full overflow-hidden rounded-2xl border border-slate-200/90 shadow-sm bg-white">
         <div className="w-full overflow-x-auto">
         <table className="w-full text-left border-collapse">
           {/* Master Header - Executive Heineken Green Gradient */}

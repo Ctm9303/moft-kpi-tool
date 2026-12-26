@@ -513,7 +513,7 @@ export default function KasAttendancePage() {
   const lastCheckinRecord = activeSession || history[0] || null;
 
   return (
-    <div className="min-h-screen bg-[#f0f7f4] text-slate-900 pb-24 max-w-md mx-auto shadow-2xl border-x border-slate-200 flex flex-col">
+    <div className="flex-1 bg-[#f0f7f4] text-slate-900 pb-24 w-full flex flex-col min-h-[100dvh]">
       {/* =====================================================================
           HEADER CHUẨN MẪU HP (NỀN XANH EMERALD HEINEKEN ĐỒNG BỘ PORTAL)
       ===================================================================== */}
@@ -1114,7 +1114,7 @@ export default function KasAttendancePage() {
       {/* =====================================================================
           BOTTOM NAVIGATION BAR (EMERALD PRO - 5 MỤC THỰC TẾ)
       ===================================================================== */}
-      <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white border-t border-slate-200 px-2 py-2 grid grid-cols-4 text-center text-[10px] font-bold text-slate-500 z-30 shadow-lg">
+      <nav className="fixed bottom-0 left-0 right-0 w-full sm:max-w-lg md:max-w-2xl mx-auto bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 py-2 grid grid-cols-4 text-center text-[10px] font-bold text-slate-500 z-30 shadow-lg">
         <Link href="/portal" className="flex flex-col items-center gap-0.5 hover:text-emerald-700">
           <Home className="w-4 h-4" />
           <span>Trang chủ</span>
