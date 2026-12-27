@@ -177,8 +177,12 @@ export const auditStore = {
             perfectStore: typeof srv.perfectStore === "boolean" ? srv.perfectStore : undefined,
           };
         });
+        const prevRaw = localStorage.getItem(STORAGE_KEY) || "";
+        const nextRaw = JSON.stringify(synced);
         safeSaveAudits(synced);
-        window.dispatchEvent(new CustomEvent("moft_audit_updated", { detail: { synced: true } }));
+        if (prevRaw !== nextRaw) {
+          window.dispatchEvent(new CustomEvent("moft_audit_updated", { detail: { synced: true } }));
+        }
         return synced;
       }
     } catch {

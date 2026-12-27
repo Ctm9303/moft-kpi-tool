@@ -646,13 +646,18 @@ export default function HeiviewDashboardPage() {
   const [auditTick, setAuditTick] = useState(0);
 
   // Lắng nghe khi Admin phê duyệt cửa hàng mới để HeiView tự động cập nhật hiển thị
+  // Bỏ qua event tự phát từ syncFromServer (detail.synced === true) để tránh vòng lặp vô hạn
   useEffect(() => {
-    const handleUpdate = () => setAuditTick((t) => t + 1);
+    const handleUpdate = (e: Event) => {
+      if ((e as CustomEvent)?.detail?.synced) return;
+      setAuditTick((t) => t + 1);
+    };
+    const handleFocus = () => setAuditTick((t) => t + 1);
     window.addEventListener("moft_audit_updated", handleUpdate);
-    window.addEventListener("focus", handleUpdate);
+    window.addEventListener("focus", handleFocus);
     return () => {
       window.removeEventListener("moft_audit_updated", handleUpdate);
-      window.removeEventListener("focus", handleUpdate);
+      window.removeEventListener("focus", handleFocus);
     };
   }, []);
 
@@ -779,7 +784,8 @@ export default function HeiviewDashboardPage() {
     setStores(auditedStores);
 
     if (auditedStores.length > 0) {
-      setActiveTab((prev) => ({ ...prev, [auditedStores[0].id]: "Summary" }));
+      const firstId = auditedStores[0].id;
+      setActiveTab((prev) => (prev[firstId] ? prev : { ...prev, [firstId]: "Summary" }));
     }
   }, []);
 
