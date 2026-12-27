@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
-import { attendanceApi } from "@/lib/api";
+import { attendanceApi, geoApi } from "@/lib/api";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import {
@@ -135,7 +135,9 @@ export default function KasAttendancePage() {
     accuracy: number;
     verified: boolean;
     note: string;
+    address?: string;
   } | null>(null);
+  const [resolvedAddresses, setResolvedAddresses] = useState<Record<string, string>>({});
 
   // Camera & ảnh khuôn mặt
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -212,6 +214,46 @@ export default function KasAttendancePage() {
     loadAttendances();
   }, [loadAttendances]);
 
+  // Tự động tra cứu địa chỉ thực tế cho các bản ghi lịch sử chưa có địa chỉ dạng chữ
+  useEffect(() => {
+    const targets = [activeSession, ...history].filter(Boolean) as AttendanceRecord[];
+    const needLookup = targets.filter((rec) => {
+      if (!rec.checkin_lat || !rec.checkin_lng) return false;
+      const key = `${rec.checkin_lat},${rec.checkin_lng}`;
+      if (resolvedAddresses[key]) return false;
+      const note = (rec.gps_note || "").trim();
+      return !note || note.startsWith("GPS ") || note.startsWith("Tín hiệu GPS");
+    });
+    if (needLookup.length === 0) return;
+
+    const uniqueKeys = Array.from(new Set(needLookup.map((r) => `${r.checkin_lat},${r.checkin_lng}`))).slice(0, 5);
+    uniqueKeys.forEach((key) => {
+      const [latStr, lngStr] = key.split(",");
+      geoApi
+        .reverse(Number(latStr), Number(lngStr))
+        .then((res) => {
+          const addr = res?.data?.short_address || res?.data?.display_name;
+          if (addr) {
+            setResolvedAddresses((prev) => ({ ...prev, [key]: addr }));
+          }
+        })
+        .catch(() => {});
+    });
+  }, [activeSession, history, resolvedAddresses]);
+
+  const getDisplayAddress = (rec: AttendanceRecord) => {
+    const note = (rec.gps_note || "").trim();
+    if (note && !note.startsWith("GPS thiết bị") && !note.startsWith("Tín hiệu GPS")) {
+      return note;
+    }
+    if (rec.checkin_lat && rec.checkin_lng) {
+      const key = `${rec.checkin_lat},${rec.checkin_lng}`;
+      if (resolvedAddresses[key]) return resolvedAddresses[key];
+      return `Đang xác định địa chỉ (${Number(rec.checkin_lat).toFixed(4)}, ${Number(rec.checkin_lng).toFixed(4)})`;
+    }
+    return "Chưa ghi nhận địa chỉ";
+  };
+
   // Bộ đếm thời gian thực (tính tiếng/phút/giây từ lúc Check-in đến lúc Check-out)
   useEffect(() => {
     if (!activeSession?.checkin_at) {
@@ -270,22 +312,28 @@ export default function KasAttendancePage() {
     setIsLocating(true);
     setGpsError(null);
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
+      async (pos) => {
         const lat = Number(pos.coords.latitude.toFixed(6));
         const lng = Number(pos.coords.longitude.toFixed(6));
         const acc = Math.round(pos.coords.accuracy || 0);
         const isHighTrust = acc <= 500;
+        let resolvedAddr = "";
+        try {
+          const rev = await geoApi.reverse(lat, lng);
+          resolvedAddr = rev?.data?.short_address || rev?.data?.display_name || "";
+        } catch {
+          resolvedAddr = "";
+        }
         setGpsData({
           lat,
           lng,
           accuracy: acc,
           verified: isHighTrust,
-          note: isHighTrust
-            ? `GPS thiết bị hợp lệ (sai số ±${acc}m)`
-            : `Tín hiệu GPS yếu (sai số ±${acc}m) - đã ghi nhận đối chiếu`,
+          address: resolvedAddr || `Vị trí hiện tại (sai số ±${acc}m)`,
+          note: resolvedAddr || (isHighTrust ? `GPS thiết bị hợp lệ (sai số ±${acc}m)` : `Tín hiệu GPS yếu (sai số ±${acc}m)`),
         });
         setIsLocating(false);
-        success("Đã xác định GPS!", `Tọa độ ${lat}, ${lng} (sai số ±${acc}m).`);
+        success("Đã xác định vị trí!", resolvedAddr || `Sai số GPS ±${acc}m.`);
       },
       (err) => {
         setIsLocating(false);
@@ -302,16 +350,26 @@ export default function KasAttendancePage() {
   };
 
   // Fallback GPS test khi demo trên máy tính bàn không có module GPS
-  const handleUseDemoGps = () => {
+  const handleUseDemoGps = async () => {
     setGpsError(null);
+    const lat = 10.776889;
+    const lng = 106.700806;
+    let resolvedAddr = "Đường Lê Duẩn, Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh";
+    try {
+      const rev = await geoApi.reverse(lat, lng);
+      if (rev?.data?.short_address) resolvedAddr = rev.data.short_address;
+    } catch {
+      // keep default address
+    }
     setGpsData({
-      lat: 10.776889,
-      lng: 106.700806,
+      lat,
+      lng,
       accuracy: 18,
       verified: true,
-      note: "GPS điểm bán khu vực TP.HCM (Chế độ Test Laptop, ±18m)",
+      address: resolvedAddr,
+      note: resolvedAddr,
     });
-    info("Đã lấy tọa độ GPS mẫu (Demo)", "Bạn có thể tiếp tục sang bước Quét khuôn mặt.");
+    info("Đã lấy địa chỉ mẫu (Demo)", resolvedAddr);
   };
 
   // Mở camera trực tiếp
@@ -627,9 +685,9 @@ export default function KasAttendancePage() {
                       <ShieldCheck className="w-3.5 h-3.5" />
                       Đã xác thực Khuôn mặt &amp; GPS
                     </div>
-                    <div className="text-slate-500 truncate mt-0.5">
-                      GPS: {activeSession.checkin_lat}, {activeSession.checkin_lng}
-                      {activeSession.checkin_accuracy ? ` (±${Math.round(activeSession.checkin_accuracy)}m)` : ""}
+                    <div className="text-slate-600 line-clamp-2 mt-0.5 flex items-start gap-1">
+                      <MapPin className="w-3 h-3 text-emerald-600 shrink-0 mt-0.5" />
+                      <span>{getDisplayAddress(activeSession)}</span>
                     </div>
                   </div>
                 </div>
@@ -823,16 +881,16 @@ export default function KasAttendancePage() {
                       </div>
 
                       {rec.checkin_lat && rec.checkin_lng && (
-                        <div className="flex items-center justify-between pt-1">
-                          <span className="text-[10px] text-slate-500 flex items-center gap-1">
-                            <ShieldCheck className="w-3 h-3 text-emerald-600" />
-                            GPS: {rec.checkin_lat}, {rec.checkin_lng}
+                        <div className="flex items-start justify-between gap-2 pt-1">
+                          <span className="text-[10px] text-slate-600 flex items-start gap-1 min-w-0">
+                            <MapPin className="w-3 h-3 text-emerald-600 shrink-0 mt-0.5" />
+                            <span className="line-clamp-2">{getDisplayAddress(rec)}</span>
                           </span>
                           <a
                             href={`https://www.google.com/maps?q=${rec.checkin_lat},${rec.checkin_lng}`}
                             target="_blank"
                             rel="noreferrer"
-                            className="text-[10px] font-bold text-blue-600 hover:underline inline-flex items-center gap-0.5"
+                            className="text-[10px] font-bold text-blue-600 hover:underline inline-flex items-center gap-0.5 shrink-0"
                           >
                             Bản đồ <ExternalLink className="w-2.5 h-2.5" />
                           </a>
@@ -926,17 +984,16 @@ export default function KasAttendancePage() {
                 <div className="p-3.5 rounded-xl bg-slate-50 border border-emerald-300 space-y-2 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-emerald-700 flex items-center gap-1">
-                      <CheckCircle2 className="w-4 h-4" /> Vị trí GPS đã được xác nhận
+                      <CheckCircle2 className="w-4 h-4" /> Vị trí hiện tại đã được xác nhận
                     </span>
                     <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
                       ±{gpsData.accuracy}m
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 font-mono text-[11px] text-slate-700">
-                    <div className="p-2 rounded bg-white border border-slate-200">Lat: {gpsData.lat}</div>
-                    <div className="p-2 rounded bg-white border border-slate-200">Lng: {gpsData.lng}</div>
+                  <div className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-800 flex items-start gap-2">
+                    <MapPin className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <span>{gpsData.address || gpsData.note}</span>
                   </div>
-                  <p className="text-[11px] text-slate-500">{gpsData.note}</p>
                 </div>
               )}
 

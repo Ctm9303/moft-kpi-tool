@@ -8,7 +8,7 @@ import { Modal } from "@/components/ui/Modal";
 import { FilterTriggerButton, FilterDrawer } from "@/components/ui/FilterDrawer";
 import { ExportFilterModal } from "@/components/shared/ExportFilterModal";
 import { useToast } from "@/components/ui/Toast";
-import { attendanceApi } from "@/lib/api";
+import { attendanceApi, geoApi } from "@/lib/api";
 import {
   Clock,
   CheckCircle2,
@@ -62,6 +62,7 @@ export default function AdminAttendancesPage() {
   const [month, setMonth] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [previewPhoto, setPreviewPhoto] = useState<{ img: string; title: string } | null>(null);
+  const [resolvedAddresses, setResolvedAddresses] = useState<Record<string, string>>({});
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
@@ -84,6 +85,39 @@ export default function AdminAttendancesPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Tự tra cứu địa chỉ thực tế cho các dòng chấm công cũ chưa có địa chỉ
+  useEffect(() => {
+    const missing = rows.filter((r) => {
+      if (!r.checkin_lat || !r.checkin_lng) return false;
+      const key = `${r.checkin_lat},${r.checkin_lng}`;
+      if (resolvedAddresses[key]) return false;
+      const note = (r.gps_note || "").trim();
+      return !note || note.startsWith("GPS ") || note.startsWith("Tín hiệu GPS");
+    });
+    const keys = Array.from(new Set(missing.map((r) => `${r.checkin_lat},${r.checkin_lng}`))).slice(0, 6);
+    keys.forEach((key) => {
+      const [latStr, lngStr] = key.split(",");
+      geoApi
+        .reverse(Number(latStr), Number(lngStr))
+        .then((res) => {
+          const addr = res?.data?.short_address || res?.data?.display_name;
+          if (addr) setResolvedAddresses((prev) => ({ ...prev, [key]: addr }));
+        })
+        .catch(() => {});
+    });
+  }, [rows, resolvedAddresses]);
+
+  const getAddressText = (r: AttendanceRow) => {
+    const note = (r.gps_note || "").trim();
+    if (note && !note.startsWith("GPS thiết bị") && !note.startsWith("Tín hiệu GPS")) return note;
+    if (r.checkin_lat && r.checkin_lng) {
+      const key = `${r.checkin_lat},${r.checkin_lng}`;
+      if (resolvedAddresses[key]) return resolvedAddresses[key];
+      return `Đang tra cứu địa chỉ (${Number(r.checkin_lat).toFixed(4)}, ${Number(r.checkin_lng).toFixed(4)})`;
+    }
+    return "—";
+  };
 
   const handleDelete = async (row: AttendanceRow) => {
     if (!confirm(`Bạn có chắc chắn muốn xóa lượt chấm công của ${row.staff_name} (${row.work_date}) không?`)) return;
@@ -250,15 +284,12 @@ export default function AdminAttendancesPage() {
                     <td className="py-3 px-3 font-bold text-emerald-700 whitespace-nowrap">
                       {r.status === "COMPLETED" ? formatDuration(r.duration_seconds) : "Đang tính..."}
                     </td>
-                    <td className="py-3 px-3">
+                    <td className="py-3 px-3 max-w-[260px]">
                       {r.checkin_lat && r.checkin_lng ? (
                         <div className="space-y-0.5">
-                          <div className="flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                            <span>
-                              {r.checkin_lat}, {r.checkin_lng}
-                              {r.checkin_accuracy ? ` (±${Math.round(r.checkin_accuracy)}m)` : ""}
-                            </span>
+                          <div className="flex items-start gap-1 text-[11px] font-semibold text-slate-800">
+                            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                            <span className="line-clamp-2">{getAddressText(r)}</span>
                           </div>
                           <a
                             href={`https://www.google.com/maps?q=${r.checkin_lat},${r.checkin_lng}`}
@@ -266,7 +297,7 @@ export default function AdminAttendancesPage() {
                             rel="noreferrer"
                             className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:underline font-medium"
                           >
-                            <MapPin className="w-3 h-3" /> Xem trên Google Maps <ExternalLink className="w-2.5 h-2.5" />
+                            <MapPin className="w-3 h-3" /> Xem trên bản đồ <ExternalLink className="w-2.5 h-2.5" />
                           </a>
                         </div>
                       ) : (

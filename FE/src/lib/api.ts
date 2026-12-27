@@ -521,6 +521,28 @@ export const activityLogApi = {
   },
 };
 
+// =========================================================================
+// 7. BẢN ĐỒ OPENSTREETMAP (NOMINATIM GEOCODING + OSRM MULTI-WAYPOINT ROUTE)
+// =========================================================================
+export const geoApi = {
+  search: (q: string) => apiFetch<any>(`/geo/search?q=${encodeURIComponent(q)}`),
+  reverse: (lat: number, lng: number) =>
+    apiFetch<any>(`/geo/reverse?lat=${encodeURIComponent(String(lat))}&lng=${encodeURIComponent(String(lng))}`),
+  geocodeOutlets: (outletIds?: string[], limit = 10) =>
+    apiFetch<any>("/geo/geocode-outlets", {
+      method: "POST",
+      body: JSON.stringify({ outlet_ids: outletIds, limit }),
+    }),
+  calculateRoute: (
+    waypoints: Array<{ id?: string; name?: string; lat: number; lng: number }>,
+    optimize = false
+  ) =>
+    apiFetch<any>("/geo/route", {
+      method: "POST",
+      body: JSON.stringify({ waypoints, optimize }),
+    }),
+};
+
 /**
  * Helper tải file xuất Excel/CSV kèm Authorization token và đọc số dòng (X-Row-Count)
  */

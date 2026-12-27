@@ -213,20 +213,54 @@ export default function AdminProductsPage() {
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanId = formData.id.trim();
+    const cleanName = formData.product_name.trim();
+    const cleanGroup = formData.group_name.trim();
+    const numPrice = Number(formData.price);
+
+    if (!editingProduct && !/^[A-Za-z0-9._-]{2,50}$/.test(cleanId)) {
+      error("Mã sản phẩm không hợp lệ", "Mã sản phẩm chỉ gồm chữ không dấu, số và ký tự . _ - (2–50 ký tự).");
+      return;
+    }
+    if (!cleanName || cleanName.length < 2) {
+      error("Thiếu tên sản phẩm", "Vui lòng nhập Tên sản phẩm (tối thiểu 2 ký tự).");
+      return;
+    }
+    if (!cleanGroup) {
+      error("Thiếu nhóm sản phẩm", "Vui lòng nhập Nhóm sản phẩm.");
+      return;
+    }
+    if (!Number.isFinite(numPrice) || numPrice < 0) {
+      error("Giá bán không hợp lệ", "Giá sàn phải là số hợp lệ và không được là số âm.");
+      return;
+    }
+
+    const payload = {
+      ...formData,
+      id: cleanId,
+      product_name: cleanName,
+      group_name: cleanGroup,
+      price: numPrice,
+    };
+
     try {
       if (editingProduct) {
-        const res = await adminApi.updateProduct(editingProduct.id, formData);
+        const res = await adminApi.updateProduct(editingProduct.id, payload);
         if (res.success) {
           success("Cập nhật thành công", `Đã lưu thông tin cho sản phẩm ${editingProduct.id}`);
           setEditingProduct(null);
           loadProducts();
+        } else {
+          error("Cập nhật thất bại", res.error || res.message || "Không thể lưu sản phẩm.");
         }
       } else {
-        const res = await adminApi.createProduct(formData);
+        const res = await adminApi.createProduct(payload);
         if (res.success) {
-          success("Thêm mới thành công", `Đã thêm sản phẩm ${formData.product_name} (${formData.id})`);
+          success("Thêm mới thành công", `Đã thêm sản phẩm ${payload.product_name} (${payload.id})`);
           setIsCreateModalOpen(false);
           loadProducts();
+        } else {
+          error("Thêm mới thất bại", res.error || res.message || "Không thể tạo sản phẩm.");
         }
       }
     } catch (err: any) {

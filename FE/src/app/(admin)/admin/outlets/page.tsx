@@ -12,8 +12,18 @@ import { ExcelImportModal, ExcelColumnDef } from "@/components/shared/ExcelImpor
 import { Skeleton } from "@/components/ui/Skeleton";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { useToast } from "@/components/ui/Toast";
-import { adminApi } from "@/lib/api";
+import { adminApi, geoApi } from "@/lib/api";
+import dynamic from "next/dynamic";
 import Link from "next/link";
+
+const OutletMapPicker = dynamic(() => import("@/components/map/OutletMapPicker"), {
+  ssr: false,
+  loading: () => (
+    <div className="h-[240px] rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-center text-xs text-slate-500">
+      Đang tải bản đồ OpenStreetMap...
+    </div>
+  ),
+});
 import {
   Upload,
   Download,
@@ -60,6 +70,8 @@ export default function MasterOutletsPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [isAutoGeocoding, setIsAutoGeocoding] = useState(false);
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
   // Form State for Create/Edit
   const [formData, setFormData] = useState({
@@ -127,26 +139,89 @@ export default function MasterOutletsPage() {
     }
   };
 
+  // Handle Auto-Geocode các cửa hàng thiếu tọa độ GPS qua OpenStreetMap Nominatim
+  const handleAutoGeocodeMissing = async () => {
+    setIsAutoGeocoding(true);
+    try {
+      const res = await geoApi.geocodeOutlets(undefined, 15);
+      if (res?.success) {
+        const cnt = res.data?.updated_count || 0;
+        if (cnt > 0) {
+          success("Đồng bộ tọa độ GPS thành công!", `Đã tự động cập nhật tọa độ OpenStreetMap cho ${cnt} cửa hàng vào MySQL.`);
+          loadOutlets(page);
+        } else {
+          info("Tọa độ đã đầy đủ", "Tất cả cửa hàng có địa chỉ đều đã có tọa độ GPS hợp lệ.");
+        }
+      } else {
+        error("Không thể đồng bộ tọa độ", res?.message || "Vui lòng thử lại sau.");
+      }
+    } catch (err: any) {
+      error("Lỗi kết nối", err?.message || "Không thể gọi dịch vụ Nominatim.");
+    } finally {
+      setIsAutoGeocoding(false);
+    }
+  };
+
+  // Validate form Tạo / Sửa cửa hàng chặt chẽ trước khi gọi API
+  const validateOutletForm = () => {
+    const errs: Record<string, string> = {};
+    const cleanId = formData.id.trim();
+    const cleanName = formData.name.trim();
+    const cleanAddr = formData.address.trim();
+    const cleanDist = formData.district.trim();
+    const cleanProv = formData.province.trim();
+
+    if (!editingOutlet) {
+      if (!cleanId) errs.id = "Vui lòng nhập Mã điểm bán.";
+      else if (!/^[A-Za-z0-9_-]{3,50}$/.test(cleanId)) {
+        errs.id = "Mã điểm bán chỉ gồm chữ không dấu, số, dấu gạch ngang/dưới (3–50 ký tự).";
+      }
+    }
+    if (!cleanName || cleanName.length < 2) errs.name = "Vui lòng nhập Tên cửa hàng (tối thiểu 2 ký tự).";
+    if (!cleanAddr || cleanAddr.length < 4) errs.address = "Vui lòng chọn trên bản đồ hoặc nhập Địa chỉ chi tiết.";
+    if (!cleanDist) errs.district = "Vui lòng nhập Quận/Huyện.";
+    if (!cleanProv) errs.province = "Vui lòng nhập Tỉnh/Thành phố.";
+    if (!Number.isFinite(formData.latitude) || !Number.isFinite(formData.longitude) || Math.abs(formData.latitude) < 0.1 || Math.abs(formData.longitude) < 0.1) {
+      errs.location = "Vui lòng chọn vị trí điểm bán hợp lệ trên bản đồ OpenStreetMap.";
+    }
+    setFormErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
+
   // Handle Save (CRUD - CREATE / UPDATE)
   const handleSaveOutlet = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!validateOutletForm()) {
+      error("Thông tin chưa hợp lệ", "Vui lòng kiểm tra các trường được đánh dấu đỏ.");
+      return;
+    }
     try {
+      const payload = {
+        ...formData,
+        id: formData.id.trim(),
+        name: formData.name.trim(),
+        address: formData.address.trim(),
+        district: formData.district.trim(),
+        province: formData.province.trim(),
+      };
       if (editingOutlet) {
         // UPDATE
-        const res = await adminApi.updateOutlet(editingOutlet.id, formData);
+        const res = await adminApi.updateOutlet(editingOutlet.id, payload);
         if (res.success) {
           success("Cập nhật thành công", `Đã lưu thay đổi cho điểm bán ${editingOutlet.id}`);
           setEditingOutlet(null);
+          setFormErrors({});
           loadOutlets();
         } else {
           error("Cập nhật thất bại", res.error || res.message);
         }
       } else {
         // CREATE
-        const res = await adminApi.createOutlet(formData);
+        const res = await adminApi.createOutlet(payload);
         if (res.success) {
-          success("Thêm mới thành công", `Đã thêm điểm bán ${formData.name} (${formData.id}) vào MySQL!`);
+          success("Thêm mới thành công", `Đã thêm điểm bán ${payload.name} (${payload.id}) vào MySQL!`);
           setIsCreateModalOpen(false);
+          setFormErrors({});
           loadOutlets();
         } else {
           error("Thêm mới thất bại", res.error || res.message);
@@ -268,6 +343,10 @@ export default function MasterOutletsPage() {
                 <Sparkles className="w-3.5 h-3.5 mr-1.5 text-indigo-600" /> Chuẩn hóa Outlet List
               </Button>
             </Link>
+            <Button variant="outline" size="sm" onClick={handleAutoGeocodeMissing} disabled={isAutoGeocoding} className="text-xs border-emerald-200 text-emerald-700 bg-emerald-50/70 hover:bg-emerald-100">
+              <MapPin className={`w-3.5 h-3.5 mr-1 ${isAutoGeocoding ? "animate-bounce" : ""}`} />
+              {isAutoGeocoding ? "Đang dò GPS..." : "Đồng bộ GPS"}
+            </Button>
             <Button variant="outline" size="sm" onClick={() => loadOutlets(1)} className="text-xs">
               <RefreshCw className="w-3.5 h-3.5 mr-1" /> Làm mới
             </Button>
@@ -653,6 +732,7 @@ export default function MasterOutletsPage() {
                 required
                 className="w-full p-2 rounded-lg border border-slate-300 font-mono font-bold disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
               />
+              {formErrors.id && <p className="text-[11px] text-rose-600 mt-1 font-semibold">{formErrors.id}</p>}
             </div>
             <div>
               <label className="block font-bold text-slate-700 uppercase mb-1">
@@ -668,6 +748,7 @@ export default function MasterOutletsPage() {
                 className="w-full p-2 rounded-lg border border-slate-300 font-bold"
                 placeholder="VD: TH QUÝ, Tạp hóa Hoa Sen..."
               />
+              {formErrors.name && <p className="text-[11px] text-rose-600 mt-1 font-semibold">{formErrors.name}</p>}
               {(formData.name?.length || 0) >= 200 && (
                 <p className="text-[11px] text-amber-600 mt-1 font-medium">
                   Trường này giới hạn 200 ký tự
@@ -720,9 +801,49 @@ export default function MasterOutletsPage() {
             </div>
           </div>
 
+          {/* CHỌN VỊ TRÍ TRÊN BẢN ĐỒ OPENSTREETMAP (TỰ ĐỘNG ĐIỀN ĐỊA CHỈ, QUẬN/HUYỆN, TỈNH/TP & TỌA ĐỘ) */}
+          <div className="space-y-1.5">
+            <label className="block font-bold text-slate-700 uppercase">
+              <span className="text-red-500">*</span> Vị trí trên bản đồ OpenStreetMap (Tìm địa chỉ hoặc bấm chọn trực tiếp):
+            </label>
+            <OutletMapPicker
+              latitude={Number(formData.latitude) || 10.7768}
+              longitude={Number(formData.longitude) || 106.7008}
+              initialQuery={formData.address}
+              onSelectLocation={(loc) => {
+                setFormData((prev) => {
+                  const nextProv = loc.province || prev.province;
+                  const provLower = nextProv.toLowerCase();
+                  const inferredArea =
+                    provLower.includes("hà nội") || provLower.includes("hải phòng") || provLower.includes("quảng ninh")
+                      ? "MF3"
+                      : provLower.includes("đà nẵng") || provLower.includes("huế") || provLower.includes("khánh hòa")
+                      ? "MF2"
+                      : prev.area_id;
+                  return {
+                    ...prev,
+                    latitude: loc.lat,
+                    longitude: loc.lng,
+                    address: loc.short_address || loc.address || prev.address,
+                    district: loc.district || prev.district,
+                    province: nextProv,
+                    area_id: inferredArea,
+                  };
+                });
+                setFormErrors((prev) => {
+                  const copy = { ...prev };
+                  delete copy.location;
+                  delete copy.address;
+                  return copy;
+                });
+              }}
+            />
+            {formErrors.location && <p className="text-[11px] text-rose-600 font-semibold">{formErrors.location}</p>}
+          </div>
+
           <div>
             <label className="block font-bold text-slate-700 uppercase mb-1">
-              <span className="text-red-500">*</span> Địa chỉ:
+              <span className="text-red-500">*</span> Địa chỉ chi tiết (tự động điền từ bản đồ):
             </label>
             <input
               type="text"
@@ -734,6 +855,7 @@ export default function MasterOutletsPage() {
               className="w-full p-2 rounded-lg border border-slate-300"
               placeholder="VD: 124 Nguyễn Đình Chiểu..."
             />
+            {formErrors.address && <p className="text-[11px] text-rose-600 mt-1 font-semibold">{formErrors.address}</p>}
             {(formData.address?.length || 0) >= 200 && (
               <p className="text-[11px] text-amber-600 mt-1 font-medium">
                 Trường này giới hạn 200 ký tự
@@ -743,22 +865,32 @@ export default function MasterOutletsPage() {
 
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <label className="block font-bold text-slate-700 uppercase mb-1">Quận/Huyện:</label>
+              <label className="block font-bold text-slate-700 uppercase mb-1">
+                <span className="text-red-500">*</span> Quận/Huyện:
+              </label>
               <input
                 type="text"
                 value={formData.district}
+                maxLength={100}
+                required
                 onChange={(e) => setFormData({ ...formData, district: e.target.value })}
                 className="w-full p-2 rounded-lg border border-slate-300"
               />
+              {formErrors.district && <p className="text-[11px] text-rose-600 mt-1 font-semibold">{formErrors.district}</p>}
             </div>
             <div>
-              <label className="block font-bold text-slate-700 uppercase mb-1">Tỉnh/Thành phố:</label>
+              <label className="block font-bold text-slate-700 uppercase mb-1">
+                <span className="text-red-500">*</span> Tỉnh/Thành phố:
+              </label>
               <input
                 type="text"
                 value={formData.province}
+                maxLength={100}
+                required
                 onChange={(e) => setFormData({ ...formData, province: e.target.value })}
                 className="w-full p-2 rounded-lg border border-slate-300"
               />
+              {formErrors.province && <p className="text-[11px] text-rose-600 mt-1 font-semibold">{formErrors.province}</p>}
             </div>
             <div>
               <label className="block font-bold text-slate-700 uppercase mb-1">Vùng (Area):</label>
@@ -771,29 +903,6 @@ export default function MasterOutletsPage() {
                 <option value="MF2">MF2</option>
                 <option value="MF3">MF3</option>
               </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-bold text-slate-700 uppercase mb-1">Vĩ độ (Latitude):</label>
-              <input
-                type="number"
-                step="any"
-                value={formData.latitude}
-                onChange={(e) => setFormData({ ...formData, latitude: parseFloat(e.target.value) || 0 })}
-                className="w-full p-2 rounded-lg border border-slate-300 font-mono"
-              />
-            </div>
-            <div>
-              <label className="block font-bold text-slate-700 uppercase mb-1">Kinh độ (Longitude):</label>
-              <input
-                type="number"
-                step="any"
-                value={formData.longitude}
-                onChange={(e) => setFormData({ ...formData, longitude: parseFloat(e.target.value) || 0 })}
-                className="w-full p-2 rounded-lg border border-slate-300 font-mono"
-              />
             </div>
           </div>
 

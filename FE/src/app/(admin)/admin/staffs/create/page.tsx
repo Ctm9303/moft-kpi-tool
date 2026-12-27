@@ -90,6 +90,16 @@ export default function CreateStaffPage() {
       errs.password = "Mật khẩu mới phải tối thiểu 6 ký tự, có ít nhất 1 chữ cái và 1 chữ số.";
     }
 
+    if (formData.birth_date) {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      if (formData.birth_date > todayStr) {
+        errs.birth_date = "Ngày sinh không được lớn hơn ngày hiện tại.";
+      }
+    }
+    if (formData.start_date && formData.end_date && formData.end_date < formData.start_date) {
+      errs.end_date = "Ngày kết thúc không được nhỏ hơn ngày bắt đầu làm việc.";
+    }
+
     setFieldErrors(errs);
     return errs;
   };

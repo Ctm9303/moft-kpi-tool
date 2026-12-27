@@ -64,13 +64,21 @@ class ProductController extends BaseApiController
     public function store(Request $request): JsonResponse
     {
         $request->validate([
-            'id' => 'required|string|unique:products,id',
-            'product_name' => 'required|string|max:150',
+            'id' => ['required', 'string', 'max:50', 'regex:/^[A-Za-z0-9._-]{2,50}$/', 'unique:products,id'],
+            'product_name' => 'required|string|min:2|max:150',
+            'brand' => 'nullable|string|max:100',
             'group_name' => 'required|string|max:100',
-            'price' => 'nullable|numeric',
-            'unit' => 'nullable|string',
+            'price' => 'nullable|numeric|min:0|max:100000000',
+            'unit' => 'nullable|string|max:50',
             'is_active' => 'boolean',
             'is_promo' => 'boolean',
+            'default_facing' => 'nullable|integer|min:0|max:500',
+        ], [
+            'id.required' => 'Mã sản phẩm là bắt buộc.',
+            'id.regex' => 'Mã sản phẩm chỉ gồm chữ không dấu, số và . _ - (2–50 ký tự).',
+            'id.unique' => 'Mã sản phẩm này đã tồn tại.',
+            'product_name.required' => 'Tên sản phẩm là bắt buộc.',
+            'price.min' => 'Giá sàn sản phẩm không được là số âm.',
         ]);
 
         $product = Product::create([
@@ -94,9 +102,19 @@ class ProductController extends BaseApiController
     public function update(Request $request, string $id): JsonResponse
     {
         $product = Product::findOrFail($id);
-        $product->update($request->only([
-            'product_name', 'brand', 'group_name', 'price', 'unit', 'is_active', 'is_promo', 'default_facing'
-        ]));
+        $validated = $request->validate([
+            'product_name' => 'sometimes|required|string|min:2|max:150',
+            'brand' => 'sometimes|nullable|string|max:100',
+            'group_name' => 'sometimes|required|string|max:100',
+            'price' => 'sometimes|nullable|numeric|min:0|max:100000000',
+            'unit' => 'sometimes|nullable|string|max:50',
+            'is_active' => 'sometimes|boolean',
+            'is_promo' => 'sometimes|boolean',
+            'default_facing' => 'sometimes|nullable|integer|min:0|max:500',
+        ], [
+            'price.min' => 'Giá sàn sản phẩm không được là số âm.',
+        ]);
+        $product->update($validated);
 
         return $this->successResponse($product, 'Cập nhật thông tin sản phẩm thành công.');
     }

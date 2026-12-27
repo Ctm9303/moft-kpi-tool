@@ -88,6 +88,15 @@ class AttendanceController extends BaseApiController
 
         $now = Carbon::now('Asia/Ho_Chi_Minh');
 
+        // Tự động chuyển tọa độ GPS -> Địa chỉ thực tế (Nominatim) nếu client chưa gửi địa chỉ chi tiết
+        $gpsNote = trim((string)($validated['gps_note'] ?? ''));
+        if ($gpsNote === '' || stripos($gpsNote, 'GPS chuẩn') === 0 || stripos($gpsNote, 'Tọa độ') === 0) {
+            $rev = GeoMapController::reverseGeocodeHelper((float)$validated['checkin_lat'], (float)$validated['checkin_lng']);
+            if ($rev && !empty($rev['short_address'])) {
+                $gpsNote = $rev['short_address'];
+            }
+        }
+
         $id = DB::table('staff_attendances')->insertGetId([
             'staff_username' => $username,
             'staff_name' => $staffName,
@@ -99,7 +108,7 @@ class AttendanceController extends BaseApiController
             'checkin_lng' => $validated['checkin_lng'],
             'checkin_accuracy' => $validated['checkin_accuracy'] ?? null,
             'gps_verified' => isset($validated['gps_verified']) ? ($validated['gps_verified'] ? 1 : 0) : 1,
-            'gps_note' => $validated['gps_note'] ?? null,
+            'gps_note' => $gpsNote ?: null,
             'face_image' => $validated['face_image'],
             'status' => 'WORKING',
             'created_at' => $now,
@@ -107,12 +116,13 @@ class AttendanceController extends BaseApiController
         ]);
 
         $row = DB::table('staff_attendances')->where('id', $id)->first();
+        $locSummary = $gpsNote ?: "({$validated['checkin_lat']}, {$validated['checkin_lng']})";
         ActivityLogger::log(
             $request,
             'CHECK_IN',
             'ATTENDANCE',
             (string)$id,
-            "{$staffName} ({$username}) đã Check-in tại GPS ({$validated['checkin_lat']}, {$validated['checkin_lng']}).",
+            "{$staffName} ({$username}) đã Check-in tại {$locSummary}.",
             $username,
             'KAS'
         );

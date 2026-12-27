@@ -66,24 +66,27 @@ class OutletController extends BaseApiController
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'id' => 'required|string|max:50|unique:outlets,id',
-            'name' => 'required|string|max:150',
+            'id' => ['required', 'string', 'max:50', 'regex:/^[A-Za-z0-9_-]{3,50}$/', 'unique:outlets,id'],
+            'name' => 'required|string|min:2|max:150',
             'account' => 'required|string|max:50',
             'tier' => 'required|in:PLATINUM,GOLD,SILVER,BRONZE,Platinum,Gold,Silver,Bronze',
             'segment' => 'required|in:HYPER,SUPER,CVS,PROVISION,H&S,Mini',
-            'address' => 'required|string|max:255',
+            'address' => 'required|string|min:4|max:255',
             'ward' => 'nullable|string|max:100',
             'district' => 'required|string|max:100',
             'province' => 'required|string|max:100',
             'area_id' => 'required|string|max:20',
-            'latitude' => 'required|numeric',
-            'longitude' => 'required|numeric',
+            'latitude' => 'required|numeric|between:-90,90',
+            'longitude' => 'required|numeric|between:-180,180',
             'is_active' => 'boolean',
         ], [
             'id.required' => 'Mã cửa hàng là bắt buộc.',
+            'id.regex' => 'Mã cửa hàng chỉ gồm chữ không dấu, số, gạch ngang/dưới (3–50 ký tự).',
             'id.unique' => 'Mã cửa hàng này đã tồn tại trên hệ thống.',
             'name.required' => 'Tên cửa hàng là bắt buộc.',
             'address.required' => 'Địa chỉ điểm bán là bắt buộc.',
+            'latitude.between' => 'Vĩ độ phải nằm trong khoảng -90 đến 90.',
+            'longitude.between' => 'Kinh độ phải nằm trong khoảng -180 đến 180.',
         ]);
 
         $outlet = DB::transaction(function () use ($validated) {

@@ -70,11 +70,22 @@ export default function StaffPositionsPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanCode = (form.code || "").trim();
+    const cleanName = (form.display_name || "").trim();
+    if (!/^[A-Za-z0-9_-]{2,30}$/.test(cleanCode)) {
+      error("Mã chức vụ không hợp lệ", "Mã chức vụ chỉ gồm chữ không dấu, số, gạch ngang/dưới (2–30 ký tự).");
+      return;
+    }
+    if (!cleanName || cleanName.length < 2) {
+      error("Tên chức vụ không hợp lệ", "Vui lòng nhập Tên hiển thị chức vụ (tối thiểu 2 ký tự).");
+      return;
+    }
     setIsSaving(true);
     try {
+      const payload = { ...form, code: cleanCode, display_name: cleanName };
       const res = editing
-        ? await staffOrgApi.updatePosition(editing.id, form)
-        : await staffOrgApi.createPosition(form);
+        ? await staffOrgApi.updatePosition(editing.id, payload)
+        : await staffOrgApi.createPosition(payload);
       if (res.success) {
         success(editing ? "Đã cập nhật chức vụ" : "Đã tạo chức vụ mới");
         setModalOpen(false);

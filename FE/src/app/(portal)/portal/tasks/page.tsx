@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   ChevronLeft,
   Search,
-  Map,
+  Map as MapIcon,
   Home,
   Store,
   Package,
@@ -26,14 +27,26 @@ import {
   X,
   Loader2,
 } from "lucide-react";
-import { adminApi, staffOrgApi } from "@/lib/api";
+import { adminApi, staffOrgApi, geoApi } from "@/lib/api";
 import { auditStore } from "@/lib/auditStore";
 import { useToast } from "@/components/ui/Toast";
 import {
   optimizeRouteNearestNeighbor,
   OptimizedRouteResult,
   hasValidCoords,
+  haversineKm,
 } from "@/lib/routeOptimizer";
+import type { RouteMapStop } from "@/components/map/SurveyRouteMap";
+
+const SurveyRouteMap = dynamic(() => import("@/components/map/SurveyRouteMap"), {
+  ssr: false,
+  loading: () => (
+    <div className="h-[320px] rounded-2xl border border-emerald-200 bg-white flex items-center justify-center text-xs text-slate-500">
+      <Loader2 className="w-4 h-4 animate-spin mr-2 text-emerald-600" />
+      Đang tải bản đồ OpenStreetMap...
+    </div>
+  ),
+});
 
 interface TaskOutlet {
   id: string;
@@ -66,10 +79,24 @@ export default function PortalTasksPage() {
   const [auditVersion, setAuditVersion] = useState(0);
   const [mounted, setMounted] = useState(false);
 
-  // Feature #1: Tối ưu lộ trình GPS (Haversine + Nearest Neighbor)
+  // Feature #1 & OpenStreetMap: Tối ưu lộ trình (gần nhất -> xa nhất) + Bản đồ OSRM Multi-Waypoint trong app
   const [routeOrigin, setRouteOrigin] = useState<{ lat: number; lng: number; label: string } | null>(null);
   const [isLocating, setIsLocating] = useState(false);
   const [showOriginPicker, setShowOriginPicker] = useState(false);
+  const [showRouteMap, setShowRouteMap] = useState(true);
+  const [focusedOutletId, setFocusedOutletId] = useState<string | null>(null);
+  const [focusNonce, setFocusNonce] = useState(0);
+  const [osrmRoute, setOsrmRoute] = useState<{
+    geometry: [number, number][];
+    totalKm: number;
+    totalMinutes: number;
+    fallback: boolean;
+    source: string;
+    legKmByStopId: Record<string, number>;
+  } | null>(null);
+  const [isFetchingOsrm, setIsFetchingOsrm] = useState(false);
+  const mapSectionRef = useRef<HTMLDivElement | null>(null);
+  const autoGeocodedOnceRef = useRef(false);
 
   // Lắng nghe sự kiện khi KAS vừa hoàn tất và lưu bài audit
   useEffect(() => {
@@ -150,6 +177,34 @@ export default function PortalTasksPage() {
         }
       });
       setTasks(baseTasks);
+
+      // Tự động gọi OpenStreetMap Nominatim bổ sung tọa độ cho các CH có địa chỉ nhưng chưa có lat/lng (1 lần/phiên)
+      if (!autoGeocodedOnceRef.current) {
+        const missingCoordIds = baseTasks
+          .filter((t) => !hasValidCoords(t) && t.address && t.address.trim().length > 3)
+          .map((t) => t.id);
+        if (missingCoordIds.length > 0) {
+          autoGeocodedOnceRef.current = true;
+          geoApi
+            .geocodeOutlets(missingCoordIds, 10)
+            .then((geoRes) => {
+              if (geoRes?.success && Array.isArray(geoRes.data?.updated) && geoRes.data.updated.length > 0) {
+                const coordById: Record<string, { lat: number; lng: number }> = {};
+                geoRes.data.updated.forEach((u: any) => {
+                  coordById[String(u.id)] = { lat: Number(u.latitude), lng: Number(u.longitude) };
+                });
+                setTasks((prev) =>
+                  prev.map((t) =>
+                    coordById[t.id]
+                      ? { ...t, latitude: coordById[t.id].lat, longitude: coordById[t.id].lng }
+                      : t
+                  )
+                );
+              }
+            })
+            .catch(() => {});
+        }
+      }
     }
     loadTasks();
   }, [auditVersion]);
@@ -227,11 +282,157 @@ export default function PortalTasksPage() {
     const map: Record<string, { order: number; legKm: number | null; fromStartKm: number | null }> = {};
     if (optimizedRoute) {
       optimizedRoute.ordered.forEach((o) => {
-        map[o.stop.id] = { order: o.order, legKm: o.legKm, fromStartKm: o.distanceFromStartKm };
+        map[o.stop.id] = {
+          order: o.order,
+          legKm: osrmRoute?.legKmByStopId?.[o.stop.id] ?? o.legKm,
+          fromStartKm: o.distanceFromStartKm,
+        };
+      });
+    } else {
+      displayedTasks.forEach((t, idx) => {
+        map[t.id] = {
+          order: idx + 1,
+          legKm: osrmRoute?.legKmByStopId?.[t.id] ?? null,
+          fromStartKm: null,
+        };
       });
     }
     return map;
-  }, [optimizedRoute]);
+  }, [optimizedRoute, displayedTasks, osrmRoute]);
+
+  // Gọi Backend OSRM Multi-Waypoint (/api/v1/geo/route) để vẽ đường thực tế theo mặt đường phố + tự dự phòng Haversine
+  const geoKey = useMemo(() => {
+    const validStops = displayedTasks.filter(hasValidCoords);
+    const originPart = routeOrigin ? `${routeOrigin.lat.toFixed(4)},${routeOrigin.lng.toFixed(4)}` : "none";
+    return `${originPart}|${validStops.map((s) => `${s.id}:${s.latitude},${s.longitude}`).join(";")}`;
+  }, [displayedTasks, routeOrigin]);
+
+  useEffect(() => {
+    const validStops = displayedTasks.filter(hasValidCoords);
+    const waypoints: Array<{ id?: string; name?: string; lat: number; lng: number }> = [];
+    if (routeOrigin) {
+      waypoints.push({ id: "__origin__", name: routeOrigin.label, lat: routeOrigin.lat, lng: routeOrigin.lng });
+    }
+    validStops.forEach((s) => {
+      waypoints.push({ id: s.id, name: s.name, lat: Number(s.latitude), lng: Number(s.longitude) });
+    });
+
+    if (waypoints.length < 2) {
+      setOsrmRoute(null);
+      return;
+    }
+
+    let cancelled = false;
+    setIsFetchingOsrm(true);
+    geoApi
+      .calculateRoute(waypoints, false)
+      .then((res) => {
+        if (cancelled) return;
+        if (res?.success && res.data) {
+          const d = res.data;
+          const legKmByStopId: Record<string, number> = {};
+          (d.legs || []).forEach((leg: any) => {
+            const targetWp = waypoints[leg.to_index];
+            if (targetWp?.id && targetWp.id !== "__origin__") {
+              legKmByStopId[targetWp.id] = Number(leg.distance_km) || 0;
+            }
+          });
+          setOsrmRoute({
+            geometry: Array.isArray(d.geometry) ? d.geometry : [],
+            totalKm: Number(d.total_km) || 0,
+            totalMinutes: Number(d.total_minutes) || 1,
+            fallback: Boolean(d.fallback),
+            source: String(d.source || "osrm_route"),
+            legKmByStopId,
+          });
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        // Client-side Haversine fallback nếu mất kết nối tới backend
+        let total = 0;
+        const legKmByStopId: Record<string, number> = {};
+        const poly: [number, number][] = [];
+        waypoints.forEach((wp, i) => {
+          poly.push([wp.lat, wp.lng]);
+          if (i > 0) {
+            const dist = haversineKm(waypoints[i - 1].lat, waypoints[i - 1].lng, wp.lat, wp.lng);
+            total += dist;
+            if (wp.id && wp.id !== "__origin__") legKmByStopId[wp.id] = dist;
+          }
+        });
+        const rounded = Math.round(total * 10) / 10;
+        setOsrmRoute({
+          geometry: poly,
+          totalKm: rounded,
+          totalMinutes: Math.max(1, Math.round((rounded / 25) * 60)),
+          fallback: true,
+          source: "haversine_fallback",
+          legKmByStopId,
+        });
+      })
+      .finally(() => {
+        if (!cancelled) setIsFetchingOsrm(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [geoKey]);
+
+  // Chuyển danh sách cửa hàng sang dữ liệu ghim đánh số 1, 2, 3... cho OpenStreetMap
+  const mapStops: RouteMapStop[] = useMemo(() => {
+    return displayedTasks
+      .filter(hasValidCoords)
+      .map((t, idx) => {
+        const savedAudit = mounted ? auditStore.getByOutletId(t.id) : null;
+        const draft = mounted ? auditStore.getDraft(t.id) : null;
+        const isApproved = savedAudit?.status === "APPROVED";
+        const isRejected = savedAudit?.status === "REJECTED";
+        const isDone = mounted && auditStore.isAuditedByKas(t.id);
+        let statusLabel = "Chưa thực hiện";
+        let statusColor: RouteMapStop["statusColor"] = "slate";
+        if (draft) {
+          statusLabel = "Đang làm dở";
+          statusColor = "amber";
+        } else if (isRejected) {
+          statusLabel = "QC Từ chối";
+          statusColor = "rose";
+        } else if (isApproved) {
+          statusLabel = "Đã duyệt QC";
+          statusColor = "emerald";
+        } else if (isDone) {
+          statusLabel = "Đã gửi QC";
+          statusColor = "blue";
+        }
+        const meta = stopMetaById[t.id];
+        return {
+          id: t.id,
+          order: meta?.order ?? idx + 1,
+          name: t.name,
+          address: t.address,
+          lat: Number(t.latitude),
+          lng: Number(t.longitude),
+          statusLabel,
+          statusColor,
+          legKm: meta?.legKm ?? null,
+        };
+      });
+  }, [displayedTasks, mounted, stopMetaById, auditVersion]);
+
+  const handleFocusStoreOnMap = (task: TaskOutlet) => {
+    if (!hasValidCoords(task)) {
+      info("Cửa hàng chưa có tọa độ GPS", "Đang dùng địa chỉ để mở chỉ đường hoặc Admin hãy bấm Đồng bộ GPS.");
+      return;
+    }
+    setShowRouteMap(true);
+    setFocusedOutletId(task.id);
+    setFocusNonce((n) => n + 1);
+    setTimeout(() => {
+      mapSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 80);
+  };
 
   return (
     <div className="flex-1 flex flex-col justify-between pb-16 bg-slate-50">
@@ -297,11 +498,31 @@ export default function PortalTasksPage() {
           ))}
         </div>
 
-        {/* Thanh điều khiển Tối ưu lộ trình GPS (Haversine + Nearest Neighbor) */}
-        <div className="flex items-center gap-2 pt-0.5">
+        {/* Thanh điều khiển Bản đồ OpenStreetMap & Xếp thứ tự Gần -> Xa nhất */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
           <button
             type="button"
-            onClick={handleOptimizeRouteByGps}
+            onClick={() => {
+              setShowRouteMap((v) => !v);
+              if (!showRouteMap) setFocusedOutletId(null);
+            }}
+            className={`px-3 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
+              showRouteMap
+                ? "bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs"
+                : "bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
+            }`}
+          >
+            <MapIcon className="w-3.5 h-3.5" />
+            <span>{showRouteMap ? "Ẩn OpenMap" : "Bản đồ OpenMap"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowRouteMap(true);
+              setFocusedOutletId(null);
+              handleOptimizeRouteByGps();
+            }}
             disabled={isLocating || tasks.length === 0}
             className={`flex-1 py-1.5 px-3 rounded-xl text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-50 ${
               routeOrigin
@@ -309,21 +530,35 @@ export default function PortalTasksPage() {
                 : "bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100"
             }`}
           >
-            {isLocating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Navigation className="w-3.5 h-3.5" />}
-            <span>{isLocating ? "Đang lấy tọa độ GPS..." : routeOrigin ? "Cập nhật lộ trình GPS" : "Tối ưu lộ trình GPS (Ngắn nhất)"}</span>
+            {isLocating || isFetchingOsrm ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Navigation className="w-3.5 h-3.5" />
+            )}
+            <span>
+              {isLocating
+                ? "Đang dò GPS..."
+                : routeOrigin
+                ? "Xếp lại gần → xa (GPS)"
+                : "Xếp gần → xa nhất"}
+            </span>
           </button>
+
           <button
             type="button"
             onClick={() => setShowOriginPicker((v) => !v)}
             className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-bold text-slate-600 cursor-pointer shrink-0"
             title="Chọn điểm xuất phát mẫu khi thiết bị không có GPS"
           >
-            Điểm xuất phát
+            Xuất phát
           </button>
           {routeOrigin && (
             <button
               type="button"
-              onClick={() => setRouteOrigin(null)}
+              onClick={() => {
+                setRouteOrigin(null);
+                setFocusedOutletId(null);
+              }}
               className="p-1.5 rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-100 cursor-pointer"
               title="Tắt sắp xếp lộ trình"
             >
@@ -346,7 +581,9 @@ export default function PortalTasksPage() {
                 onClick={() => {
                   setRouteOrigin({ lat: p.lat, lng: p.lng, label: p.label });
                   setShowOriginPicker(false);
-                  success("Đã tối ưu lộ trình!", `Sắp xếp các cửa hàng gần nhất xuất phát từ ${p.label}.`);
+                  setShowRouteMap(true);
+                  setFocusedOutletId(null);
+                  success("Đã xếp thứ tự gần → xa nhất!", `Tối ưu lộ trình xuất phát từ ${p.label} trên OpenStreetMap.`);
                 }}
                 className="px-2.5 py-1 rounded-lg bg-white border border-sky-200 text-sky-700 font-bold hover:bg-sky-50 cursor-pointer"
               >
@@ -355,35 +592,33 @@ export default function PortalTasksPage() {
             ))}
           </div>
         )}
-
-        {optimizedRoute && (
-          <div className="bg-gradient-to-r from-sky-50 to-emerald-50 border border-sky-200 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <div>
-              <div className="font-extrabold text-sky-900 flex items-center gap-1.5">
-                <Navigation className="w-3.5 h-3.5 text-sky-600" />
-                Lộ trình tối ưu: {optimizedRoute.totalKm} km (~{optimizedRoute.estMinutes} phút đi xe)
-              </div>
-              <div className="text-[10px] text-slate-600 mt-0.5">
-                Xuất phát: <strong>{optimizedRoute.origin.label}</strong> • {optimizedRoute.ordered.filter((o) => hasValidCoords(o.stop)).length}/{optimizedRoute.ordered.length} CH có tọa độ GPS
-              </div>
-            </div>
-            {optimizedRoute.googleMapsUrl && (
-              <a
-                href={optimizedRoute.googleMapsUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1 shadow-xs transition shrink-0"
-              >
-                <span>Dẫn đường Google Maps</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
-            )}
-          </div>
-        )}
       </div>
 
-      {/* 3. List of Store Task Cards matching Image 2 */}
+      {/* 3. OpenStreetMap Route Map + List of Store Task Cards */}
       <main className="p-3 space-y-3 flex-1 overflow-y-auto">
+        {showRouteMap && !isLoadingTasks && mapStops.length > 0 && (
+          <div ref={mapSectionRef} className="scroll-mt-28">
+            <SurveyRouteMap
+              stops={mapStops}
+              origin={routeOrigin}
+              polyline={osrmRoute?.geometry || []}
+              totalKm={osrmRoute?.totalKm ?? optimizedRoute?.totalKm ?? 0}
+              totalMinutes={osrmRoute?.totalMinutes ?? optimizedRoute?.estMinutes ?? 1}
+              isFallback={osrmRoute?.fallback ?? false}
+              sourceLabel={
+                isFetchingOsrm
+                  ? "Đang tính OSRM..."
+                  : osrmRoute?.fallback
+                  ? "Dự phòng Haversine"
+                  : "OSRM Đường phố"
+              }
+              focusedOutletId={focusedOutletId}
+              focusNonce={focusNonce}
+              googleMapsUrl={optimizedRoute?.googleMapsUrl}
+              onSelectStop={(id) => setFocusedOutletId(id)}
+            />
+          </div>
+        )}
         {isLoadingTasks ? (
           <div className="bg-white rounded-2xl p-8 text-center text-slate-500 border border-slate-200 shadow-xs">
             <div className="w-7 h-7 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
@@ -530,17 +765,21 @@ export default function PortalTasksPage() {
                   </div>
                 </div>
 
-                {/* Action Buttons: Google Maps + Vào khảo sát / Tiếp tục + Xóa bản nháp */}
+                {/* Action Buttons: Mở OpenMap trong app (flyTo ghim) + Vào khảo sát + Xóa bản nháp */}
                 <div className="px-3 pb-3 flex items-center gap-2">
-                  <a
-                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(task.name + " " + task.address)}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 transition"
+                  <button
+                    type="button"
+                    onClick={() => handleFocusStoreOnMap(task)}
+                    className={`px-3 py-2 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 transition cursor-pointer ${
+                      focusedOutletId === task.id
+                        ? "border-emerald-600 bg-emerald-600 text-white shadow-xs"
+                        : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                    }`}
+                    title="Mở bản đồ OpenStreetMap và bay thẳng tới vị trí cửa hàng này"
                   >
                     <MapPin className="w-3.5 h-3.5" />
-                    Maps
-                  </a>
+                    OpenMap
+                  </button>
                   <Link
                     href={`/portal/tasks/${task.id}`}
                     className={`flex-1 py-2 rounded-xl text-center text-xs font-bold block transition-all shadow-xs cursor-pointer ${

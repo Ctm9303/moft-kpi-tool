@@ -21,6 +21,7 @@ use App\Http\Controllers\Api\FeedbackController;
 use App\Http\Controllers\Api\AttendanceController;
 use App\Http\Controllers\Api\PortalAuditSyncController;
 use App\Http\Controllers\Api\Admin\ActivityLogController;
+use App\Http\Controllers\Api\GeoMapController;
 
 /*
 |--------------------------------------------------------------------------
@@ -78,6 +79,16 @@ Route::prefix('v1')->group(function () {
         Route::get('/staffs', [StaffController::class, 'index']);
         Route::get('/staffs/template', [StaffController::class, 'downloadTemplate']);
         Route::get('/staffs/export-excel', [StaffController::class, 'exportExcel']);
+    });
+
+    // =========================================================================
+    // 2B. BẢN ĐỒ OPENSTREETMAP (NOMINATIM GEOCODING + OSRM MULTI-WAYPOINT ROUTE)
+    // =========================================================================
+    Route::prefix('geo')->group(function () {
+        Route::get('/search', [GeoMapController::class, 'search']);
+        Route::get('/reverse', [GeoMapController::class, 'reverse']);
+        Route::post('/route', [GeoMapController::class, 'calculateRoute']);
+        Route::middleware(['auth:sanctum'])->post('/geocode-outlets', [GeoMapController::class, 'geocodeOutlets']);
     });
 
     Route::middleware(['auth:sanctum'])->prefix('admin')->group(function () {
