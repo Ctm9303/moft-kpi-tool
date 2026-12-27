@@ -73,6 +73,8 @@ export default function PortalTasksPage() {
   const { success, info } = useToast();
   const [tasks, setTasks] = useState<TaskOutlet[]>([]);
   const [isLoadingTasks, setIsLoadingTasks] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [searchTerm, setSearchTerm] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "DRAFT" | "PENDING" | "DONE">("ALL");
   const [activeTab, setActiveTab] = useState<"HOME" | "STORES" | "PRODUCTS" | "ACCOUNT">("STORES");
@@ -113,12 +115,26 @@ export default function PortalTasksPage() {
 
   // KAS Portal CHỈ tải danh sách cửa hàng thực tế ĐÃ ĐƯỢC PHÂN BỔ (ToVisit / Nhân viên) từ MySQL
   useEffect(() => {
+    let cancelled = false;
     async function loadTasks() {
       setIsLoadingTasks(true);
+      setLoadError(null);
       const baseTasks: TaskOutlet[] = [];
 
+      const fetchMyStoresWithRetry = async () => {
+        try {
+          const r1 = await staffOrgApi.getPortalMyStores();
+          if (r1?.success && Array.isArray(r1.data)) return r1;
+        } catch {
+          // Render Free Tier có thể đang khởi động lại (cold-start) -> thử lại lần 2 sau 2.5s
+        }
+        await new Promise((r) => setTimeout(r, 2500));
+        return await staffOrgApi.getPortalMyStores();
+      };
+
       try {
-        const res = await staffOrgApi.getPortalMyStores();
+        const res = await fetchMyStoresWithRetry();
+        if (cancelled) return;
         if (res.success && Array.isArray(res.data)) {
           res.data.forEach((s: any) => {
             const code = String(s.outlet_code || s.outlet_id);
@@ -144,13 +160,44 @@ export default function PortalTasksPage() {
               });
             }
           });
+
+          // Nếu API /my-stores chưa trả kèm tọa độ (Render chưa deploy bản mới), tự bổ sung tọa độ từ /admin/outlets
+          const needCoords = baseTasks.some((t) => !hasValidCoords(t));
+          if (needCoords && baseTasks.length > 0) {
+            try {
+              const outRes = await adminApi.getOutlets({ per_page: 200 });
+              if (outRes?.success && Array.isArray(outRes.data)) {
+                const coordMap: Record<string, { lat: number; lng: number }> = {};
+                outRes.data.forEach((o: any) => {
+                  const lat = Number(o.latitude);
+                  const lng = Number(o.longitude);
+                  if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) > 0.1 && Math.abs(lng) > 0.1) {
+                    coordMap[String(o.id)] = { lat, lng };
+                  }
+                });
+                baseTasks.forEach((t) => {
+                  if (!hasValidCoords(t) && coordMap[t.id]) {
+                    t.latitude = coordMap[t.id].lat;
+                    t.longitude = coordMap[t.id].lng;
+                  }
+                });
+              }
+            } catch {
+              // ignore
+            }
+          }
+
           // Dọn bản nháp cũ của các cửa hàng đã bị xóa khỏi danh sách phân bổ
           auditStore.pruneDrafts(new Set(baseTasks.map((t) => t.id)));
+        } else {
+          setLoadError(res?.message || "Máy chủ Backend đang khởi động lại, vui lòng bấm Tải lại.");
         }
       } catch {
-        // Không dùng dữ liệu mẫu giả khi mất kết nối / trống DB
+        if (!cancelled) {
+          setLoadError("Máy chủ Backend (Render) đang khởi động lại sau khi nghỉ (~20 giây). Bấm Tải lại ngay bên dưới.");
+        }
       } finally {
-        setIsLoadingTasks(false);
+        if (!cancelled) setIsLoadingTasks(false);
       }
 
       // Bổ sung các cửa hàng thay thế (Replace Outlet) nếu KAS vừa thực hiện ngoại lệ trên cửa hàng còn tồn tại
@@ -207,7 +254,10 @@ export default function PortalTasksPage() {
       }
     }
     loadTasks();
-  }, [auditVersion]);
+    return () => {
+      cancelled = true;
+    };
+  }, [auditVersion, reloadNonce]);
 
   // Hàm định vị GPS thực tế để sắp xếp lộ trình ngắn nhất (Nearest Neighbor + Haversine)
   const handleOptimizeRouteByGps = () => {
@@ -324,11 +374,35 @@ export default function PortalTasksPage() {
 
     let cancelled = false;
     setIsFetchingOsrm(true);
-    geoApi
-      .calculateRoute(waypoints, false)
-      .then((res) => {
-        if (cancelled) return;
-        if (res?.success && res.data) {
+
+    const buildHaversineFallback = () => {
+      let total = 0;
+      const legKmByStopId: Record<string, number> = {};
+      const poly: [number, number][] = [];
+      waypoints.forEach((wp, i) => {
+        poly.push([wp.lat, wp.lng]);
+        if (i > 0) {
+          const dist = haversineKm(waypoints[i - 1].lat, waypoints[i - 1].lng, wp.lat, wp.lng);
+          total += dist;
+          if (wp.id && wp.id !== "__origin__") legKmByStopId[wp.id] = dist;
+        }
+      });
+      const rounded = Math.round(total * 10) / 10;
+      return {
+        geometry: poly,
+        totalKm: rounded,
+        totalMinutes: Math.max(1, Math.round((rounded / 25) * 60)),
+        fallback: true,
+        source: "haversine_fallback",
+        legKmByStopId,
+      };
+    };
+
+    const fetchRoute = async () => {
+      // 1. Ưu tiên gọi Backend /api/v1/geo/route
+      try {
+        const res = await geoApi.calculateRoute(waypoints, false);
+        if (res?.success && res.data && Array.isArray(res.data.geometry) && res.data.geometry.length >= 2) {
           const d = res.data;
           const legKmByStopId: Record<string, number> = {};
           (d.legs || []).forEach((leg: any) => {
@@ -337,39 +411,58 @@ export default function PortalTasksPage() {
               legKmByStopId[targetWp.id] = Number(leg.distance_km) || 0;
             }
           });
-          setOsrmRoute({
-            geometry: Array.isArray(d.geometry) ? d.geometry : [],
+          return {
+            geometry: d.geometry as [number, number][],
             totalKm: Number(d.total_km) || 0,
             totalMinutes: Number(d.total_minutes) || 1,
             fallback: Boolean(d.fallback),
             source: String(d.source || "osrm_route"),
             legKmByStopId,
-          });
+          };
         }
-      })
-      .catch(() => {
-        if (cancelled) return;
-        // Client-side Haversine fallback nếu mất kết nối tới backend
-        let total = 0;
-        const legKmByStopId: Record<string, number> = {};
-        const poly: [number, number][] = [];
-        waypoints.forEach((wp, i) => {
-          poly.push([wp.lat, wp.lng]);
-          if (i > 0) {
-            const dist = haversineKm(waypoints[i - 1].lat, waypoints[i - 1].lng, wp.lat, wp.lng);
-            total += dist;
-            if (wp.id && wp.id !== "__origin__") legKmByStopId[wp.id] = dist;
+      } catch {
+        // Thử gọi trực tiếp OSRM public nếu Backend chưa deploy /geo/route
+      }
+
+      // 2. Fallback trực tiếp OSRM Multi-Waypoint (lng,lat)
+      try {
+        const coordsStr = waypoints.map((w) => `${w.lng.toFixed(6)},${w.lat.toFixed(6)}`).join(";");
+        const r = await fetch(
+          `https://router.project-osrm.org/route/v1/driving/${coordsStr}?overview=full&geometries=geojson&steps=true`
+        );
+        if (r.ok) {
+          const j = await r.json();
+          const routeObj = j?.routes?.[0];
+          if (routeObj?.geometry?.coordinates?.length >= 2) {
+            const poly: [number, number][] = routeObj.geometry.coordinates.map((pt: [number, number]) => [pt[1], pt[0]]);
+            const legKmByStopId: Record<string, number> = {};
+            (routeObj.legs || []).forEach((leg: any, idx: number) => {
+              const targetWp = waypoints[idx + 1];
+              if (targetWp?.id && targetWp.id !== "__origin__") {
+                legKmByStopId[targetWp.id] = Math.round(((Number(leg.distance) || 0) / 1000) * 100) / 100;
+              }
+            });
+            return {
+              geometry: poly,
+              totalKm: Math.round(((Number(routeObj.distance) || 0) / 1000) * 100) / 100,
+              totalMinutes: Math.max(1, Math.round((Number(routeObj.duration) || 0) / 60)),
+              fallback: false,
+              source: "osrm_route",
+              legKmByStopId,
+            };
           }
-        });
-        const rounded = Math.round(total * 10) / 10;
-        setOsrmRoute({
-          geometry: poly,
-          totalKm: rounded,
-          totalMinutes: Math.max(1, Math.round((rounded / 25) * 60)),
-          fallback: true,
-          source: "haversine_fallback",
-          legKmByStopId,
-        });
+        }
+      } catch {
+        // Fallback sang Haversine
+      }
+
+      // 3. Dự phòng cuối cùng: nối đường thẳng + Haversine
+      return buildHaversineFallback();
+    };
+
+    fetchRoute()
+      .then((result) => {
+        if (!cancelled) setOsrmRoute(result);
       })
       .finally(() => {
         if (!cancelled) setIsFetchingOsrm(false);
@@ -623,6 +716,17 @@ export default function PortalTasksPage() {
           <div className="bg-white rounded-2xl p-8 text-center text-slate-500 border border-slate-200 shadow-xs">
             <div className="w-7 h-7 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
             <p className="text-xs font-semibold">Đang đồng bộ danh sách cửa hàng từ hệ thống...</p>
+          </div>
+        ) : loadError && tasks.length === 0 ? (
+          <div className="bg-amber-50 rounded-2xl p-6 text-center text-amber-900 border border-amber-300 shadow-xs space-y-2.5">
+            <p className="text-xs font-extrabold">{loadError}</p>
+            <button
+              type="button"
+              onClick={() => setReloadNonce((n) => n + 1)}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer transition"
+            >
+              Tải lại danh sách cửa hàng
+            </button>
           </div>
         ) : tasks.length === 0 ? (
           <div className="bg-white rounded-2xl p-6 text-center text-slate-500 border border-dashed border-slate-300 shadow-xs space-y-1.5">

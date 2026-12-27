@@ -163,9 +163,19 @@ export default function PortalHomePage() {
     const loadAll = async () => {
       let liveOutlets: AssignedOutlet[] = [];
       let liveFeedbacks: any[] = [];
+      const fetchStoresWithRetry = async () => {
+        try {
+          const r1 = await staffOrgApi.getPortalMyStores();
+          if (r1?.success && Array.isArray(r1.data)) return r1;
+        } catch {
+          // Render cold-start retry
+        }
+        await new Promise((r) => setTimeout(r, 2500));
+        return await staffOrgApi.getPortalMyStores();
+      };
       try {
         const [storesRes, , fbRes] = await Promise.all([
-          staffOrgApi.getPortalMyStores(),
+          fetchStoresWithRetry(),
           auditStore.syncFromServer(),
           feedbackApi.list({}).catch(() => ({ success: false, data: [] })),
         ]);
