@@ -601,40 +601,17 @@ const PRICE_COMPLIANCE_ITEMS = [
   { sku: "TIGER REGULAR 330ml, đơn vị thùng 24", floorPrice: "351,000", actualPrice: "370,000", result: "Đạt" },
 ];
 
-// Planogram Table Items matching User Screenshots 1 & 2
+// Planogram Table Items (chỉ giữ lại các sản phẩm có mặt trưng bày > 0)
 const PLANOGRAM_ITEMS = [
-  { name: "01. BIA VIET", count: 0 },
-  { name: "02. HEINEKEN ORIGINAL 330ML", count: 3 },
-  { name: "03. HEINEKEN ORIGINAL 250ML", count: 0 },
-  { name: "03. HEINEKEN SILVER 330ml", count: 12 },
-  { name: "05. HEINEKEN SILVER 330ML CHAI", count: 0 },
-  { name: "06. HEINEKEN SILVER ALU 330ML CHAI", count: 0 },
-  { name: "07. HEINEKEN SILVER COOLPACK 250ML", count: 6 },
-  { name: "08. HEINEKEN KHÔNG CỒN 330ML", count: 0 },
-  { name: "08. TIGER REGULAR 330ml", count: 20 },
-  { name: "09. HEINEKEN KHÔNG CỒN 250ML", count: 5 },
-  { name: "09. TIGER CRYSTAL 330ml", count: 16 },
-  { name: "10. HEINEKEN SILVER DRAUGHT", count: 0 },
-  { name: "15. TIGER COOLPACK CAN (250ML)", count: 8 },
-  { name: "16. TIGER CRYSTAL COOLPACK CAN (250ML)", count: 18 },
-  { name: "19. TIGER REGULAR DRAUGHT", count: 0 },
-  { name: "20. TIGER SOJU 330ML", count: 0 },
-  { name: "21. TIGER PLATINUM 330ML", count: 0 },
-  { name: "22. LARUE ORIGINAL", count: 0 },
-  { name: "23. LARUE SMOOTH 330ML", count: 0 },
-  { name: "24. LARUE SPECIAL 330ML", count: 0 },
-  { name: "24.1. Larue Gold Can 24s (330)", count: 0 },
-  { name: "25. EDELWEISS 330ML", count: 0 },
-  { name: "28. BIVINA EXPORT 330ML", count: 0 },
-  { name: "30. BIVINA (THƯỜNG)", count: 0 },
-  { name: "31. BIVINA EXPORT 250ML", count: 0 },
-  { name: "32. Strongbow Berries Can (330)", count: 2 },
-  { name: "33. Strongbow Dark Fruit Can (330)", count: 3 },
-  { name: "34. Strongbow Gold Can (330)", count: 1 },
-  { name: "35. Strongbow Kiwi & Dragonfruit Bottle (330)", count: 0 },
-  { name: "36. Strongbow Kiwi & Dragonfruit Can (320)", count: 0 },
-  { name: "37. Strongbow Pineapple & Pomegranate Bottle (330)", count: 0 },
-  { name: "38. Strongbow Pineapple & Pomegranate Can (320)", count: 2 },
+  { name: "Heniken 0.0 Lon", count: 5 },
+  { name: "Heniken Ori Lon", count: 3 },
+  { name: "Heniken Siver Chai", count: 4 },
+  { name: "Heniken Siver Lon", count: 12 },
+  { name: "Tiger Ori Lon", count: 20 },
+  { name: "Tiger Siver Lon", count: 16 },
+  { name: "loc", count: 8 },
+  { name: "thung", count: 6 },
+  { name: "u dao", count: 2 },
 ];
 
 export default function HeiviewDashboardPage() {
@@ -2365,27 +2342,80 @@ export default function HeiviewDashboardPage() {
                           )}
 
                           {/* ================================================================ */}
-                          {/* 6. TAB: PLANOGRAM (Matching User Upload 1 & 2) */}
+                          {/* 6. TAB: PLANOGRAM (Chỉ hiển thị các sản phẩm CÓ mặt trưng bày) */}
                           {/* ================================================================ */}
-                          {currentTab === "Planogram" && (
+                          {currentTab === "Planogram" && (() => {
+                            const hasAuditSkus = Array.isArray(store.savedAudit?.skuRows) && store.savedAudit.skuRows.length > 0;
+                            const auditPlanogramRows = hasAuditSkus
+                              ? [
+                                  ...store.savedAudit.skuRows
+                                    .filter((r: any) => {
+                                      const n = String(r.name || "").toLowerCase().trim();
+                                      if (n === "doi thu") return false;
+                                      return (
+                                        Boolean(r.hasCan) ||
+                                        Boolean(r.hasPack) ||
+                                        Boolean(r.hasCarton) ||
+                                        Number(r.canFacing || 0) > 0 ||
+                                        Number(r.packFacing || 0) > 0 ||
+                                        Number(r.cartonFacing || 0) > 0
+                                      );
+                                    })
+                                    .map((r: any) => {
+                                      const qty =
+                                        Number(r.canFacing || 0) +
+                                        Number(r.packFacing || 0) +
+                                        Number(r.cartonFacing || 0);
+                                      return {
+                                        name: r.name,
+                                        count: qty > 0 ? qty : 1,
+                                        label: qty > 0 ? String(qty) : "Có",
+                                      };
+                                    }),
+                                  ...(store.savedAudit.competitors || [])
+                                    .filter((c: any) => {
+                                      const n = String(c.name || "").toLowerCase().trim();
+                                      if (n === "doi thu") return false;
+                                      return c.shelfFacing === "Có" || Number(c.shelfFacing || 0) > 0 || Boolean(c.hasCarton);
+                                    })
+                                    .map((c: any) => {
+                                      const qty = Number(c.shelfFacing || 0);
+                                      return {
+                                        name: c.name,
+                                        count: qty > 0 ? qty : 1,
+                                        label: qty > 0 ? String(qty) : "Có",
+                                      };
+                                    }),
+                                ]
+                              : PLANOGRAM_ITEMS.filter((item) => item.count > 0).map((item) => ({
+                                  name: item.name,
+                                  count: item.count,
+                                  label: String(item.count),
+                                }));
+
+                            const actualPlanogram = auditPlanogramRows.reduce((sum, item) => sum + item.count, 0);
+                            const targetPlanogram = hasAuditSkus ? Math.max(1, store.nndTotal || 7) : (store.targetPlano || 20);
+                            const resultPlanogramPct = Math.round((actualPlanogram / targetPlanogram) * 100);
+
+                            return (
                             <div className="p-3 sm:p-6 space-y-4 animate-fade-in">
                               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                                 {/* Left Column: Table & 2 Yellow Feedback Boxes */}
                                 <div className="lg:col-span-6 space-y-3">
-                                  {/* Green banner with Actual: 92, Target: {store.targetPlano || 20}, Result: ... - Contained inside Left Column */}
-                                  <div className="w-full bg-[#00a844] text-white px-3 py-1.5 rounded text-xs font-bold tracking-wide flex items-center justify-between shadow-xs">
+                                  {/* Green banner with Actual / Target / Result */}
+                                  <div className="w-full bg-[#00a844] text-white px-3 py-1.5 rounded text-xs font-bold tracking-wide flex flex-wrap items-center justify-between gap-2 shadow-xs">
                                     <div className="flex items-center gap-2">
                                       <span className="px-2.5 py-0.5 rounded bg-[#00702d] text-white font-bold text-xs select-none shadow-xs">
                                         Planogram
                                       </span>
                                     </div>
-                                    <div className="flex items-center gap-6 pr-2 text-xs font-bold">
-                                      <span>Actual: 92</span>
-                                      <span>Target: {store.targetPlano || 20}</span>
-                                      <span>Result: {Math.round((92 / (store.targetPlano || 20)) * 100)}%</span>
+                                    <div className="flex items-center gap-4 sm:gap-6 pr-2 text-xs font-bold">
+                                      <span>Actual: {actualPlanogram}</span>
+                                      <span>Target: {targetPlanogram}</span>
+                                      <span>Result: {resultPlanogramPct}%</span>
                                     </div>
                                   </div>
-                                  {/* Planogram Table (Dark Navy Matching Image 1 & 2) */}
+                                  {/* Planogram Table (Chỉ hiển thị sản phẩm có mặt) */}
                                   <div className="overflow-x-auto rounded border border-[#1e3a6c] bg-[#051838] text-white shadow-sm max-h-[560px] overflow-y-auto">
                                     <table className="w-full text-left text-[11px] border-collapse">
                                       <thead className="bg-[#00205b] text-white font-bold border-b border-[#1e3a6c] sticky top-0 z-10 shadow-xs">
@@ -2395,16 +2425,24 @@ export default function HeiviewDashboardPage() {
                                         </tr>
                                       </thead>
                                       <tbody className="divide-y divide-[#1e3a6c]/60">
-                                        {PLANOGRAM_ITEMS.map((item, idx) => (
-                                          <tr key={idx} className="hover:bg-[#0a2350]/60 transition-colors">
-                                            <td className="p-2 font-medium text-slate-200 border-r border-[#1e3a6c]">
-                                              {item.name}
-                                            </td>
-                                            <td className="p-2 text-center font-bold text-slate-100">
-                                              {item.count}
+                                        {auditPlanogramRows.length === 0 ? (
+                                          <tr>
+                                            <td colSpan={2} className="p-4 text-center text-slate-400 italic">
+                                              Chưa có sản phẩm nào có mặt trưng bày tại điểm bán.
                                             </td>
                                           </tr>
-                                        ))}
+                                        ) : (
+                                          auditPlanogramRows.map((item, idx) => (
+                                            <tr key={idx} className="hover:bg-[#0a2350]/60 transition-colors">
+                                              <td className="p-2 font-medium text-slate-200 border-r border-[#1e3a6c]">
+                                                {item.name}
+                                              </td>
+                                              <td className="p-2 text-center font-bold text-emerald-300">
+                                                {item.label}
+                                              </td>
+                                            </tr>
+                                          ))
+                                        )}
                                       </tbody>
                                     </table>
                                   </div>
@@ -2561,13 +2599,16 @@ export default function HeiviewDashboardPage() {
                                   </div>
                                   <div className="flex flex-col items-center justify-center text-center py-16 text-slate-500">
                                     <p className="text-xs">Sơ đồ phối cảnh Planogram hiển thị đầy đủ theo chuẩn PICOS</p>
-                                    <span className="text-[11px] text-slate-600 mt-1">Đạt 92/27 chỉ tiêu trưng bày</span>
+                                    <span className="text-[11px] text-slate-600 mt-1">
+                                      Đạt {actualPlanogram}/{targetPlanogram} chỉ tiêu trưng bày ({auditPlanogramRows.length} SKU có mặt)
+                                    </span>
                                   </div>
                                   <div></div>
                                 </div>
                               </div>
                             </div>
-                          )}
+                            );
+                          })()}
 
                           {/* ================================================================ */}
                           {/* 7. TAB: IMAGES (Full 22 Audit Photos matching Image 3) */}
