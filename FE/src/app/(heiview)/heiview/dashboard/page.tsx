@@ -962,555 +962,29 @@ export default function HeiviewDashboardPage() {
     "Images",
   ];
 
-  if (!isMounted) {
+
+  // Chia sẻ chung bảng chi tiết 7 tab Target (Summary, Attendance, NND, FS, Price Compliance, Planogram, Images) cho cả Mobile và Desktop
+  const renderStoreDetailPanel = (store: any) => {
+    const hasTarget = (store as any).hasTarget !== false;
+    const currentTab = activeTab[store.id] || "Summary";
+    const photoList: string[] =
+      currentTab === "Attendance"
+        ? store.attendancePhotos
+        : currentTab === "NND"
+        ? store.nndPhotos
+        : currentTab === "FS"
+        ? ((store as any).fsPhotos as string[]) || store.nndPhotos
+        : currentTab === "Price Compliance"
+        ? ((store as any).pricePhotos as string[]) || store.nndPhotos
+        : currentTab === "Images"
+        ? ((store as any).allPhotos as string[]) || store.attendancePhotos
+        : store.nndPhotos;
+    const activePhotoIndex = currentPhotoIdx[store.id] || 0;
+    const activePhotoUrl = photoList[activePhotoIndex] || store.imgUrl;
     return (
-      <div className="min-h-screen bg-[#f3f4f6] flex items-center justify-center p-8">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-10 h-10 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin" />
-          <span className="text-xs font-bold text-slate-600">Đang đồng bộ dữ liệu báo cáo HeiView...</span>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="max-w-[1600px] mx-auto px-4 sm:px-6 py-5 space-y-5 text-slate-900">
-      {/* Executive KPI Overview Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* KPI 1: Total Approved Outlets */}
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Cửa hàng đã duyệt QC
-            </p>
-            <div className="flex items-baseline gap-2 mt-1.5">
-              <span className="text-2xl font-black text-slate-900">
-                {kpiOverview.total.toLocaleString()}
-              </span>
-              <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                Realtime
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-500 mt-1">
-              Hiển thị trực tiếp các điểm bán đạt chuẩn duyệt
-            </p>
-          </div>
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
-            <Store className="w-5 h-5" />
-          </div>
-        </div>
-
-        {/* KPI 2: Perfect Store Rate */}
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition-all">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Tỷ lệ Perfect Store
-              </p>
-              <div className="flex items-baseline gap-2 mt-1.5">
-                <span className="text-2xl font-black text-[#00702a]">{kpiOverview.passRate}%</span>
-                <span className="text-xs font-semibold text-slate-500">
-                  ({kpiOverview.passCount} Đạt / {kpiOverview.failCount} Rớt)
-                </span>
-              </div>
-            </div>
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#00702a] to-[#00a844] text-white flex items-center justify-center shadow-sm shrink-0">
-              <Award className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-2.5 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-gradient-to-r from-[#00702a] to-emerald-400 rounded-full transition-all duration-500"
-              style={{ width: `${Math.min(100, kpiOverview.passRate)}%` }}
-            />
-          </div>
-        </div>
-
-        {/* KPI 3: Facing Share Average */}
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition-all">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Trung bình Facing Share
-              </p>
-              <div className="flex items-baseline gap-2 mt-1.5">
-                <span className="text-2xl font-black text-slate-900">{kpiOverview.avgFs}%</span>
-                <span
-                  className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                    kpiOverview.avgFs >= 50
-                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                      : "bg-amber-50 text-amber-700 border border-amber-200"
-                  }`}
-                >
-                  Target ≥ 50%
-                </span>
-              </div>
-            </div>
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm shrink-0">
-              <TrendingUp className="w-5 h-5" />
-            </div>
-          </div>
-          <p className="text-[11px] text-slate-500 mt-2">
-            Tỷ lệ trưng bày kệ chính HVN trên tổng ngành hàng
-          </p>
-        </div>
-
-        {/* KPI 4: Tier Distribution */}
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex items-center justify-between">
-          <div className="flex-1">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Cơ cấu Phân hạng (Tier)
-            </p>
-            <div className="flex flex-wrap items-center gap-1.5 mt-2">
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
-                Platinum: {kpiOverview.platinumCount}
-              </span>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                Gold: {kpiOverview.goldCount}
-              </span>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                Silver: {kpiOverview.silverCount}
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-500 mt-1.5">
-              Nhấn dòng cửa hàng để xem chi tiết 7 tab KPI
-            </p>
-          </div>
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-500 text-white flex items-center justify-center shadow-sm shrink-0 ml-2">
-            <Layers className="w-5 h-5" />
-          </div>
-        </div>
-      </div>
-
-      {/* Quick Filter Pills + Active Filter Chips */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white px-4 py-3 rounded-2xl border border-slate-200/80 shadow-xs">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
-            { key: "ALL", label: "Tất cả", count: kpiOverview.total },
-            { key: "PASS", label: "Đạt Perfect Store", count: kpiOverview.passCount },
-            { key: "FAIL", label: "Chưa đạt (Rớt)", count: kpiOverview.failCount },
-            { key: "PLATINUM", label: "Platinum", count: kpiOverview.platinumCount },
-            { key: "GOLD", label: "Gold", count: kpiOverview.goldCount },
-          ].map((pill) => {
-            const active = quickFilter === pill.key;
-            return (
-              <button
-                key={pill.key}
-                type="button"
-                onClick={() => setQuickFilter(pill.key as any)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                  active
-                    ? "bg-[#00702a] text-white shadow-sm"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200/80"
-                }`}
-              >
-                <span>{pill.label}</span>
-                <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                    active ? "bg-white/20 text-white" : "bg-white text-slate-700"
-                  }`}
-                >
-                  {pill.count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          {hasActiveFilters && (
-            <>
-              <span className="font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
-                Đang lọc: {displayedStores.length} / {stores.length} CH
-              </span>
-              {appliedFilters.province && (
-                <span className="bg-slate-100 text-slate-700 px-2 py-1 rounded-lg font-medium">
-                  Tỉnh: {appliedFilters.province}
-                </span>
-              )}
-              {appliedFilters.zone && (
-                <span className="bg-slate-100 text-slate-700 px-2 py-1 rounded-lg font-medium">
-                  Zone: {appliedFilters.zone}
-                </span>
-              )}
-              {appliedFilters.account && (
-                <span className="bg-slate-100 text-slate-700 px-2 py-1 rounded-lg font-medium">
-                  Chuỗi: {appliedFilters.account}
-                </span>
-              )}
-              {appliedFilters.channel && (
-                <span className="bg-slate-100 text-slate-700 px-2 py-1 rounded-lg font-medium">
-                  Kênh: {appliedFilters.channel}
-                </span>
-              )}
-              {appliedFilters.result && (
-                <span className="bg-slate-100 text-slate-700 px-2 py-1 rounded-lg font-medium">
-                  KQ: {appliedFilters.result === "PASS" ? "ĐẠT" : "RỚT"}
-                </span>
-              )}
-              {searchTerm && (
-                <span className="bg-blue-50 text-blue-700 border border-blue-200 px-2 py-1 rounded-lg font-medium">
-                  Tìm: &ldquo;{searchTerm}&rdquo;
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  resetFilters();
-                  setQuickFilter("ALL");
-                }}
-                className="text-xs font-bold text-rose-600 hover:text-rose-800 hover:underline cursor-pointer"
-              >
-                Xóa bộ lọc
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Mobile Responsive Card View (< md) */}
-      <div className="md:hidden space-y-3">
-        {paginatedStores.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center space-y-2 shadow-xs">
-            <p className="text-sm font-bold text-slate-700">
-              {stores.length === 0
-                ? "Chưa có cửa hàng nào được QC phê duyệt hiển thị trên HeiView"
-                : "Không tìm thấy cửa hàng nào phù hợp với bộ lọc."}
-            </p>
-            <p className="text-xs text-slate-500">
-              {stores.length === 0
-                ? "Quy trình: Import Cửa hàng → Phân bổ ToVisit / Nhân viên → KAS khảo sát → Auditor duyệt (Approved)."
-                : "Hãy thử đổi tiêu chí hoặc xóa bộ lọc."}
-            </p>
-          </div>
-        ) : (
-          paginatedStores.map((store) => {
-            const isExpanded = expandedRowId === store.id;
-            const hasTarget = (store as any).hasTarget !== false;
-            return (
-              <div
-                key={`mobile-${store.id}`}
-                className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden"
-              >
-                <div className="p-3.5 flex items-start gap-3">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={store.imgUrl}
-                    alt={store.name}
-                    className="w-16 h-16 rounded-xl object-cover border border-slate-200 shrink-0"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                        {store.tier}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        {store.area}
-                      </span>
-                      {hasTarget && (
-                        <span
-                          className={`ml-auto inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                            store.perfectStore
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                              : "bg-rose-50 text-rose-700 border-rose-200"
-                          }`}
-                        >
-                          {store.perfectStore ? "✓ ĐẠT" : "✕ RỚT"}
-                        </span>
-                      )}
-                    </div>
-                    <h3 className="font-bold text-sm text-slate-900 leading-snug">
-                      {store.name}
-                    </h3>
-                    <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
-                      #{store.id} • {store.fullAddress}
-                    </p>
-                    <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-slate-100 text-[11px]">
-                      <span className="text-slate-600 font-medium truncate">
-                        KAS: <strong>{store.saleName}</strong>
-                      </span>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <a
-                          href={`https://www.google.com/maps?q=${store.lat},${store.lng}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="p-1.5 rounded-lg bg-blue-50 text-blue-600"
-                          title="Google Maps"
-                        >
-                          <MapPin className="w-3.5 h-3.5" />
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() => toggleRow(store.id)}
-                          className="px-2.5 py-1 rounded-lg bg-[#00702a] text-white font-bold text-[11px] cursor-pointer"
-                        >
-                          {isExpanded ? "Thu gọn" : "Xem KPI"}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {isExpanded && (
-                  <div className="bg-gradient-to-b from-[#061838] to-[#030e24] text-white p-3.5 space-y-3 border-t border-emerald-500/30">
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className={`rounded-xl p-2.5 text-center ${store.perfectStore ? "bg-emerald-600" : "bg-rose-600"}`}>
-                        <div className="text-[10px] uppercase text-white/80 font-semibold">Perfect Store</div>
-                        <div className="text-base font-black">{store.perfectStore ? "ĐẠT" : "RỚT"}</div>
-                      </div>
-                      <div className="rounded-xl p-2.5 text-center bg-white text-slate-900">
-                        <div className="text-[10px] uppercase text-slate-500 font-bold">FS (%)</div>
-                        <div className="text-base font-black text-emerald-600">
-                          {store.fsActual ?? 55}/{store.targetFs || 50}
-                        </div>
-                      </div>
-                      <div className="rounded-xl p-2.5 text-center bg-white text-slate-900">
-                        <div className="text-[10px] uppercase text-slate-500 font-bold">NND</div>
-                        <div className="text-base font-black text-emerald-600">
-                          {typeof store.nndPassed === "number" ? `${store.nndPassed}/${store.nndTotal || 7}` : "ĐẠT"}
-                        </div>
-                      </div>
-                      <div className="rounded-xl p-2.5 text-center bg-white text-slate-900">
-                        <div className="text-[10px] uppercase text-slate-500 font-bold">Price Com</div>
-                        <div className="text-base font-black text-slate-800">
-                          {store.pricePassed ?? 6}/{store.priceTotal ?? 6}
-                        </div>
-                      </div>
-                    </div>
-                    <StoreFeedbackPanel
-                      outletId={String(store.id)}
-                      storeName={store.name}
-                      viewerRole="CLIENT"
-                      theme="dark"
-                    />
-                  </div>
-                )}
-              </div>
-            );
-          })
-        )}
-      </div>
-
-      {/* Desktop Table Container (md+) */}
-      <div className="hidden md:block w-full overflow-hidden rounded-2xl border border-slate-200/90 shadow-sm bg-white">
-        <div className="w-full overflow-x-auto">
-        <table className="w-full text-left border-collapse">
-          {/* Master Header - Executive Heineken Green Gradient */}
-          <thead className="bg-gradient-to-r from-[#005822] via-[#00702a] to-[#047857] text-white font-semibold text-[11px] uppercase tracking-wider select-none">
-            <tr>
-              <th className="py-3.5 px-2.5 text-center w-10"></th>
-              <th className="py-3.5 px-2 text-center w-12">STT</th>
-              <th className="py-3.5 px-3 text-center">Hình ảnh</th>
-              <th className="py-3.5 px-2 text-center">DA</th>
-              <th className="py-3.5 px-3 min-w-[290px]">Cửa hàng</th>
-              <th className="py-3.5 px-3 text-center">Khu vực</th>
-              <th className="py-3.5 px-2 text-center">Kênh</th>
-              <th className="py-3.5 px-2 text-center">Geo</th>
-              <th className="py-3.5 px-3 text-center">Perfect Store</th>
-              <th className="py-3.5 px-3 text-center">Ngày tạo</th>
-              <th className="py-3.5 px-3 text-center">Nhân viên KAS</th>
-              <th className="py-3.5 px-2 text-center">Chuỗi</th>
-              <th className="py-3.5 px-3 text-center">Phản hồi</th>
-              <th className="py-3.5 px-3 text-center">Cập nhật cuối</th>
-              <th className="py-3.5 px-2 text-center">CC KPI</th>
-              <th className="py-3.5 px-2.5 text-center">KAS KPI</th>
-            </tr>
-          </thead>
-
-          <tbody className="divide-y divide-slate-100 text-slate-800">
-            {paginatedStores.map((store, idx) => {
-              const currentStt = (currentPage - 1) * pageSize + idx + 1;
-              const isExpanded = expandedRowId === store.id;
-              const hasTarget = (store as any).hasTarget !== false;
-              const currentTab = activeTab[store.id] || "Summary";
-              const photoList: string[] =
-                currentTab === "Attendance"
-                  ? store.attendancePhotos
-                  : currentTab === "NND"
-                  ? store.nndPhotos
-                  : currentTab === "FS"
-                  ? ((store as any).fsPhotos as string[]) || store.nndPhotos
-                  : currentTab === "Price Compliance"
-                  ? ((store as any).pricePhotos as string[]) || store.nndPhotos
-                  : currentTab === "Images"
-                  ? ((store as any).allPhotos as string[]) || store.attendancePhotos
-                  : store.nndPhotos;
-              const activePhotoIndex = currentPhotoIdx[store.id] || 0;
-              const activePhotoUrl = photoList[activePhotoIndex] || store.imgUrl;
-              const tierUpper = String(store.tier || "").toUpperCase();
-              const tierClass =
-                tierUpper === "PLATINUM"
-                  ? "bg-purple-50 text-purple-700 border-purple-200"
-                  : tierUpper === "GOLD"
-                  ? "bg-amber-50 text-amber-800 border-amber-200"
-                  : tierUpper === "SILVER"
-                  ? "bg-slate-100 text-slate-700 border-slate-300"
-                  : "bg-orange-50 text-orange-700 border-orange-200";
-
-              return (
-                <React.Fragment key={store.id}>
-                  {/* Master Store Row */}
-                  <tr
-                    className={`transition-colors hover:bg-emerald-50/40 ${
-                      isExpanded ? "bg-emerald-50/60" : idx % 2 === 1 ? "bg-slate-50/35" : "bg-white"
-                    }`}
-                  >
-                    {/* Toggle Button */}
-                    <td className="py-3.5 px-2.5 text-center">
-                      <button
-                        type="button"
-                        onClick={() => toggleRow(store.id)}
-                        className={`w-6 h-6 rounded-lg flex items-center justify-center border transition-all cursor-pointer mx-auto ${
-                          isExpanded
-                            ? "bg-[#00702a] border-[#00702a] text-white shadow-xs"
-                            : "bg-white border-slate-300 text-slate-600 hover:border-[#00702a] hover:text-[#00702a]"
-                        }`}
-                        title={isExpanded ? "Thu gọn chi tiết" : "Xem chi tiết 7 tab KPI"}
-                      >
-                        {isExpanded ? <Minus className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-                      </button>
-                    </td>
-
-                    {/* STT */}
-                    <td className="py-3.5 px-2 text-center font-bold text-slate-500 text-xs font-mono">
-                      {currentStt}
-                    </td>
-
-                    {/* Thumbnail */}
-                    <td className="py-3.5 px-3 text-center">
-                      <button
-                        type="button"
-                        onClick={() => toggleRow(store.id)}
-                        className="relative w-16 h-12 rounded-xl overflow-hidden border border-slate-200 mx-auto shadow-xs block group cursor-pointer"
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={store.imgUrl}
-                          alt={store.name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                        />
-                      </button>
-                    </td>
-
-                    {/* DA */}
-                    <td className="py-3.5 px-2 text-center text-slate-400 text-xs">—</td>
-
-                    {/* Store Info */}
-                    <td className="py-3.5 px-3">
-                      <div className="flex items-center gap-1.5 mb-1">
-                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${tierClass}`}>
-                          {store.tier}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          {store.segment}
-                        </span>
-                        <span className="text-[10px] font-mono font-semibold text-slate-400">
-                          #{store.id}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => toggleRow(store.id)}
-                        className="text-slate-900 hover:text-[#00702a] font-bold text-[13px] text-left cursor-pointer block transition-colors"
-                      >
-                        {store.name}
-                      </button>
-                      <p className="text-[11px] text-slate-500 leading-snug mt-0.5 max-w-md line-clamp-2">
-                        {store.fullAddress}
-                      </p>
-                    </td>
-
-                    {/* Khu vực */}
-                    <td className="py-3.5 px-3 text-center">
-                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold">
-                        {store.area}
-                      </span>
-                    </td>
-
-                    {/* Kênh */}
-                    <td className="py-3.5 px-2 text-center text-xs text-slate-600 font-medium">
-                      {store.channel}
-                    </td>
-
-                    {/* Geo Link */}
-                    <td className="py-3.5 px-2 text-center">
-                      <a
-                        href={`https://www.google.com/maps?q=${store.lat},${store.lng}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"
-                        title={`Mở bản đồ: ${store.lat}, ${store.lng}`}
-                      >
-                        <MapPin className="w-4 h-4" />
-                      </a>
-                    </td>
-
-                    {/* Perfect Store */}
-                    <td className="py-3.5 px-3 text-center">
-                      {!hasTarget ? (
-                        <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 font-bold text-[11px]">
-                          0%
-                        </span>
-                      ) : store.perfectStore ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[11px]">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                          ĐẠT
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-bold text-[11px]">
-                          <XCircle className="w-3.5 h-3.5 text-rose-500" />
-                          RỚT
-                        </span>
-                      )}
-                    </td>
-
-                    {/* Ngày tạo */}
-                    <td className="py-3.5 px-3 text-center text-slate-600 text-xs font-mono whitespace-nowrap">
-                      {store.createdDate}
-                    </td>
-
-                    {/* Sale */}
-                    <td className="py-3.5 px-3 text-center font-semibold text-slate-800 text-xs">
-                      {store.saleName}
-                    </td>
-
-                    {/* Loại */}
-                    <td className="py-3.5 px-2 text-center">
-                      <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100 font-bold text-[11px]">
-                        {store.chainType}
-                      </span>
-                    </td>
-
-                    {/* Phản hồi */}
-                    <td className="py-3.5 px-3 text-center text-slate-500 text-xs">
-                      {store.lastFeedback}
-                    </td>
-
-                    {/* Cập nhật cuối */}
-                    <td className="py-3.5 px-3 text-center text-slate-500 text-[11px] font-mono whitespace-nowrap">
-                      {store.lastUpdated}
-                    </td>
-
-                    {/* Contact Center KPI */}
-                    <td className="py-3.5 px-2 text-center font-bold text-slate-700 text-xs font-mono">
-                      {store.contactKpi}
-                    </td>
-
-                    {/* KAS/KAE KPI */}
-                    <td className="py-3.5 px-2.5 text-center font-bold text-emerald-700 text-xs font-mono">
-                      {store.kasKpi}
-                    </td>
-                  </tr>
-
-                  {/* ========================================================================= */}
-                  {/* EXPANDABLE ACCORDION DETAIL ROW (Executive Dark Navy Panel) */}
-                  {/* ========================================================================= */}
-                  {isExpanded && (
-                    <tr className="bg-gradient-to-b from-[#061838] to-[#030e24] text-white">
-                      <td colSpan={16} className="p-0 border-b-2 border-emerald-500/30">
                         <div className="w-full pb-6">
                           {/* Inner Tabs Bar */}
-                          <div className="flex items-center justify-between px-5 py-3 border-b border-white/10 bg-[#020c1f]/90 overflow-x-auto gap-4">
+                          <div className="flex items-center justify-between px-3 sm:px-5 py-2.5 sm:py-3 border-b border-white/10 bg-[#020c1f]/90 overflow-x-auto gap-4">
                             <div className="flex items-center gap-1.5">
                               {SUB_TABS.map((tab) => {
                                 const isActive = currentTab === tab;
@@ -1540,7 +1014,7 @@ export default function HeiviewDashboardPage() {
                           {/* 1. TAB: SUMMARY (Matching Image 2) */}
                           {/* ================================================================ */}
                           {currentTab === "Summary" && (
-                            <div className="p-6 space-y-4 animate-fade-in">
+                            <div className="p-3 sm:p-6 space-y-4 animate-fade-in">
                               {!hasTarget && (
                                 <div className="p-3 rounded-lg bg-blue-950/60 border border-blue-700/60 flex items-center justify-between text-xs text-blue-200">
                                   <div className="flex items-center gap-2">
@@ -1733,7 +1207,7 @@ export default function HeiviewDashboardPage() {
                           {/* 2. TAB: ATTENDANCE (Matching Image 3) */}
                           {/* ================================================================ */}
                           {currentTab === "Attendance" && (
-                            <div className="p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 animate-fade-in">
+                            <div className="p-3 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 animate-fade-in">
                               {/* Left Column: Form Tình trạng điểm bán */}
                               <div className="lg:col-span-6 space-y-4">
                                 <h3 className="text-sm font-bold uppercase tracking-wider text-white">
@@ -1924,7 +1398,7 @@ export default function HeiviewDashboardPage() {
                           {/* 3. TAB: NND (Matching Image 4 & Image 5) */}
                           {/* ================================================================ */}
                           {currentTab === "NND" && (
-                            <div className="p-6 space-y-4 animate-fade-in">
+                            <div className="p-3 sm:p-6 space-y-4 animate-fade-in">
                               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                                 {/* Left Column: Table & Yellow Feedback Boxes */}
                                 <div className="lg:col-span-7 space-y-3">
@@ -2268,7 +1742,7 @@ export default function HeiviewDashboardPage() {
                           {/* 4. TAB: FS (Facing Share - Matching User Upload 1, 2, 3) */}
                           {/* ================================================================ */}
                           {currentTab === "FS" && (
-                            <div className="p-6 space-y-4 animate-fade-in">
+                            <div className="p-3 sm:p-6 space-y-4 animate-fade-in">
                               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                                 {/* Left Column: Table & 2 Yellow Feedback Boxes */}
                                 <div className="lg:col-span-7 space-y-3">
@@ -2590,7 +2064,7 @@ export default function HeiviewDashboardPage() {
                           {/* 5. TAB: PRICE COMPLIANCE (Matching User Upload 4 & 5) */}
                           {/* ================================================================ */}
                           {currentTab === "Price Compliance" && (
-                            <div className="p-6 space-y-4 animate-fade-in">
+                            <div className="p-3 sm:p-6 space-y-4 animate-fade-in">
                               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                                 {/* Left Column: Table & 2 Yellow Feedback Boxes */}
                                 <div className="lg:col-span-7 space-y-3">
@@ -2894,7 +2368,7 @@ export default function HeiviewDashboardPage() {
                           {/* 6. TAB: PLANOGRAM (Matching User Upload 1 & 2) */}
                           {/* ================================================================ */}
                           {currentTab === "Planogram" && (
-                            <div className="p-6 space-y-4 animate-fade-in">
+                            <div className="p-3 sm:p-6 space-y-4 animate-fade-in">
                               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                                 {/* Left Column: Table & 2 Yellow Feedback Boxes */}
                                 <div className="lg:col-span-6 space-y-3">
@@ -3099,7 +2573,7 @@ export default function HeiviewDashboardPage() {
                           {/* 7. TAB: IMAGES (Full 22 Audit Photos matching Image 3) */}
                           {/* ================================================================ */}
                           {currentTab === "Images" && (
-                            <div className="p-6 space-y-4 animate-fade-in">
+                            <div className="p-3 sm:p-6 space-y-4 animate-fade-in">
                               {/* Header Toolbar & Counter (1 / 22) */}
                               <div className="flex items-center justify-between text-xs text-slate-300 pb-2 border-b border-slate-800">
                                 <span className="font-bold text-sm tracking-wide">
@@ -3172,7 +2646,7 @@ export default function HeiviewDashboardPage() {
                               </div>
 
                               {/* Big Main Photo Preview */}
-                              <div className="relative w-full h-[460px] rounded-lg overflow-hidden bg-black/60 border border-slate-700 flex items-center justify-center shadow-lg">
+                              <div className="relative w-full h-[260px] sm:h-[460px] rounded-lg overflow-hidden bg-black/60 border border-slate-700 flex items-center justify-center shadow-lg">
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img
                                   src={activePhotoUrl}
@@ -3220,6 +2694,512 @@ export default function HeiviewDashboardPage() {
                             theme="dark"
                           />
                         </div>
+    );
+  };
+
+  if (!isMounted) {
+    return (
+      <div className="min-h-screen bg-[#f3f4f6] flex items-center justify-center p-8">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-10 h-10 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin" />
+          <span className="text-xs font-bold text-slate-600">Đang đồng bộ dữ liệu báo cáo HeiView...</span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-[1600px] mx-auto px-4 sm:px-6 py-5 space-y-5 text-slate-900">
+      {/* Executive KPI Overview Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* KPI 1: Total Approved Outlets */}
+        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex items-center justify-between">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Cửa hàng đã duyệt QC
+            </p>
+            <div className="flex items-baseline gap-2 mt-1.5">
+              <span className="text-2xl font-black text-slate-900">
+                {kpiOverview.total.toLocaleString()}
+              </span>
+              <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                Realtime
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500 mt-1">
+              Hiển thị trực tiếp các điểm bán đạt chuẩn duyệt
+            </p>
+          </div>
+          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+            <Store className="w-5 h-5" />
+          </div>
+        </div>
+
+        {/* KPI 2: Perfect Store Rate */}
+        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition-all">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Tỷ lệ Perfect Store
+              </p>
+              <div className="flex items-baseline gap-2 mt-1.5">
+                <span className="text-2xl font-black text-[#00702a]">{kpiOverview.passRate}%</span>
+                <span className="text-xs font-semibold text-slate-500">
+                  ({kpiOverview.passCount} Đạt / {kpiOverview.failCount} Rớt)
+                </span>
+              </div>
+            </div>
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#00702a] to-[#00a844] text-white flex items-center justify-center shadow-sm shrink-0">
+              <Award className="w-5 h-5" />
+            </div>
+          </div>
+          <div className="mt-2.5 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-[#00702a] to-emerald-400 rounded-full transition-all duration-500"
+              style={{ width: `${Math.min(100, kpiOverview.passRate)}%` }}
+            />
+          </div>
+        </div>
+
+        {/* KPI 3: Facing Share Average */}
+        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition-all">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Trung bình Facing Share
+              </p>
+              <div className="flex items-baseline gap-2 mt-1.5">
+                <span className="text-2xl font-black text-slate-900">{kpiOverview.avgFs}%</span>
+                <span
+                  className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                    kpiOverview.avgFs >= 50
+                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                      : "bg-amber-50 text-amber-700 border border-amber-200"
+                  }`}
+                >
+                  Target ≥ 50%
+                </span>
+              </div>
+            </div>
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm shrink-0">
+              <TrendingUp className="w-5 h-5" />
+            </div>
+          </div>
+          <p className="text-[11px] text-slate-500 mt-2">
+            Tỷ lệ trưng bày kệ chính HVN trên tổng ngành hàng
+          </p>
+        </div>
+
+        {/* KPI 4: Tier Distribution */}
+        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex items-center justify-between">
+          <div className="flex-1">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Cơ cấu Phân hạng (Tier)
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5 mt-2">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                Platinum: {kpiOverview.platinumCount}
+              </span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                Gold: {kpiOverview.goldCount}
+              </span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                Silver: {kpiOverview.silverCount}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500 mt-1.5">
+              Nhấn dòng cửa hàng để xem chi tiết 7 tab KPI
+            </p>
+          </div>
+          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-500 text-white flex items-center justify-center shadow-sm shrink-0 ml-2">
+            <Layers className="w-5 h-5" />
+          </div>
+        </div>
+      </div>
+
+      {/* Quick Filter Pills + Active Filter Chips */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white px-4 py-3 rounded-2xl border border-slate-200/80 shadow-xs">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            { key: "ALL", label: "Tất cả", count: kpiOverview.total },
+            { key: "PASS", label: "Đạt Perfect Store", count: kpiOverview.passCount },
+            { key: "FAIL", label: "Chưa đạt (Rớt)", count: kpiOverview.failCount },
+            { key: "PLATINUM", label: "Platinum", count: kpiOverview.platinumCount },
+            { key: "GOLD", label: "Gold", count: kpiOverview.goldCount },
+          ].map((pill) => {
+            const active = quickFilter === pill.key;
+            return (
+              <button
+                key={pill.key}
+                type="button"
+                onClick={() => setQuickFilter(pill.key as any)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                  active
+                    ? "bg-[#00702a] text-white shadow-sm"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200/80"
+                }`}
+              >
+                <span>{pill.label}</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                    active ? "bg-white/20 text-white" : "bg-white text-slate-700"
+                  }`}
+                >
+                  {pill.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {hasActiveFilters && (
+            <>
+              <span className="font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
+                Đang lọc: {displayedStores.length} / {stores.length} CH
+              </span>
+              {appliedFilters.province && (
+                <span className="bg-slate-100 text-slate-700 px-2 py-1 rounded-lg font-medium">
+                  Tỉnh: {appliedFilters.province}
+                </span>
+              )}
+              {appliedFilters.zone && (
+                <span className="bg-slate-100 text-slate-700 px-2 py-1 rounded-lg font-medium">
+                  Zone: {appliedFilters.zone}
+                </span>
+              )}
+              {appliedFilters.account && (
+                <span className="bg-slate-100 text-slate-700 px-2 py-1 rounded-lg font-medium">
+                  Chuỗi: {appliedFilters.account}
+                </span>
+              )}
+              {appliedFilters.channel && (
+                <span className="bg-slate-100 text-slate-700 px-2 py-1 rounded-lg font-medium">
+                  Kênh: {appliedFilters.channel}
+                </span>
+              )}
+              {appliedFilters.result && (
+                <span className="bg-slate-100 text-slate-700 px-2 py-1 rounded-lg font-medium">
+                  KQ: {appliedFilters.result === "PASS" ? "ĐẠT" : "RỚT"}
+                </span>
+              )}
+              {searchTerm && (
+                <span className="bg-blue-50 text-blue-700 border border-blue-200 px-2 py-1 rounded-lg font-medium">
+                  Tìm: &ldquo;{searchTerm}&rdquo;
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  resetFilters();
+                  setQuickFilter("ALL");
+                }}
+                className="text-xs font-bold text-rose-600 hover:text-rose-800 hover:underline cursor-pointer"
+              >
+                Xóa bộ lọc
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Mobile Responsive Card View (< md) */}
+      <div className="md:hidden space-y-3">
+        {paginatedStores.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center space-y-2 shadow-xs">
+            <p className="text-sm font-bold text-slate-700">
+              {stores.length === 0
+                ? "Chưa có cửa hàng nào được QC phê duyệt hiển thị trên HeiView"
+                : "Không tìm thấy cửa hàng nào phù hợp với bộ lọc."}
+            </p>
+            <p className="text-xs text-slate-500">
+              {stores.length === 0
+                ? "Quy trình: Import Cửa hàng → Phân bổ ToVisit / Nhân viên → KAS khảo sát → Auditor duyệt (Approved)."
+                : "Hãy thử đổi tiêu chí hoặc xóa bộ lọc."}
+            </p>
+          </div>
+        ) : (
+          paginatedStores.map((store) => {
+            const isExpanded = expandedRowId === store.id;
+            const hasTarget = (store as any).hasTarget !== false;
+            return (
+              <div
+                key={`mobile-${store.id}`}
+                className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden"
+              >
+                <div className="p-3.5 flex items-start gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={store.imgUrl}
+                    alt={store.name}
+                    className="w-16 h-16 rounded-xl object-cover border border-slate-200 shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                        {store.tier}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        {store.area}
+                      </span>
+                      {hasTarget && (
+                        <span
+                          className={`ml-auto inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                            store.perfectStore
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : "bg-rose-50 text-rose-700 border-rose-200"
+                          }`}
+                        >
+                          {store.perfectStore ? "✓ ĐẠT" : "✕ RỚT"}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="font-bold text-sm text-slate-900 leading-snug">
+                      {store.name}
+                    </h3>
+                    <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
+                      #{store.id} • {store.fullAddress}
+                    </p>
+                    <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-slate-100 text-[11px]">
+                      <span className="text-slate-600 font-medium truncate">
+                        KAS: <strong>{store.saleName}</strong>
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <a
+                          href={`https://www.google.com/maps?q=${store.lat},${store.lng}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="p-1.5 rounded-lg bg-blue-50 text-blue-600"
+                          title="Google Maps"
+                        >
+                          <MapPin className="w-3.5 h-3.5" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => toggleRow(store.id)}
+                          className="px-2.5 py-1 rounded-lg bg-[#00702a] text-white font-bold text-[11px] cursor-pointer"
+                        >
+                          {isExpanded ? "Thu gọn" : "Xem KPI"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {isExpanded && (
+                  <div className="bg-gradient-to-b from-[#061838] to-[#030e24] text-white border-t border-emerald-500/30 overflow-x-hidden">
+                    {renderStoreDetailPanel(store)}
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Desktop Table Container (md+) */}
+      <div className="hidden md:block w-full overflow-hidden rounded-2xl border border-slate-200/90 shadow-sm bg-white">
+        <div className="w-full overflow-x-auto">
+        <table className="w-full text-left border-collapse">
+          {/* Master Header - Executive Heineken Green Gradient */}
+          <thead className="bg-gradient-to-r from-[#005822] via-[#00702a] to-[#047857] text-white font-semibold text-[11px] uppercase tracking-wider select-none">
+            <tr>
+              <th className="py-3.5 px-2.5 text-center w-10"></th>
+              <th className="py-3.5 px-2 text-center w-12">STT</th>
+              <th className="py-3.5 px-3 text-center">Hình ảnh</th>
+              <th className="py-3.5 px-2 text-center">DA</th>
+              <th className="py-3.5 px-3 min-w-[290px]">Cửa hàng</th>
+              <th className="py-3.5 px-3 text-center">Khu vực</th>
+              <th className="py-3.5 px-2 text-center">Kênh</th>
+              <th className="py-3.5 px-2 text-center">Geo</th>
+              <th className="py-3.5 px-3 text-center">Perfect Store</th>
+              <th className="py-3.5 px-3 text-center">Ngày tạo</th>
+              <th className="py-3.5 px-3 text-center">Nhân viên KAS</th>
+              <th className="py-3.5 px-2 text-center">Chuỗi</th>
+              <th className="py-3.5 px-3 text-center">Phản hồi</th>
+              <th className="py-3.5 px-3 text-center">Cập nhật cuối</th>
+              <th className="py-3.5 px-2 text-center">CC KPI</th>
+              <th className="py-3.5 px-2.5 text-center">KAS KPI</th>
+            </tr>
+          </thead>
+
+          <tbody className="divide-y divide-slate-100 text-slate-800">
+            {paginatedStores.map((store, idx) => {
+              const currentStt = (currentPage - 1) * pageSize + idx + 1;
+              const isExpanded = expandedRowId === store.id;
+              const hasTarget = (store as any).hasTarget !== false;
+              const tierUpper = String(store.tier || "").toUpperCase();
+              const tierClass =
+                tierUpper === "PLATINUM"
+                  ? "bg-purple-50 text-purple-700 border-purple-200"
+                  : tierUpper === "GOLD"
+                  ? "bg-amber-50 text-amber-800 border-amber-200"
+                  : tierUpper === "SILVER"
+                  ? "bg-slate-100 text-slate-700 border-slate-300"
+                  : "bg-orange-50 text-orange-700 border-orange-200";
+
+              return (
+                <React.Fragment key={store.id}>
+                  {/* Master Store Row */}
+                  <tr
+                    className={`transition-colors hover:bg-emerald-50/40 ${
+                      isExpanded ? "bg-emerald-50/60" : idx % 2 === 1 ? "bg-slate-50/35" : "bg-white"
+                    }`}
+                  >
+                    {/* Toggle Button */}
+                    <td className="py-3.5 px-2.5 text-center">
+                      <button
+                        type="button"
+                        onClick={() => toggleRow(store.id)}
+                        className={`w-6 h-6 rounded-lg flex items-center justify-center border transition-all cursor-pointer mx-auto ${
+                          isExpanded
+                            ? "bg-[#00702a] border-[#00702a] text-white shadow-xs"
+                            : "bg-white border-slate-300 text-slate-600 hover:border-[#00702a] hover:text-[#00702a]"
+                        }`}
+                        title={isExpanded ? "Thu gọn chi tiết" : "Xem chi tiết 7 tab KPI"}
+                      >
+                        {isExpanded ? <Minus className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                      </button>
+                    </td>
+
+                    {/* STT */}
+                    <td className="py-3.5 px-2 text-center font-bold text-slate-500 text-xs font-mono">
+                      {currentStt}
+                    </td>
+
+                    {/* Thumbnail */}
+                    <td className="py-3.5 px-3 text-center">
+                      <button
+                        type="button"
+                        onClick={() => toggleRow(store.id)}
+                        className="relative w-16 h-12 rounded-xl overflow-hidden border border-slate-200 mx-auto shadow-xs block group cursor-pointer"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={store.imgUrl}
+                          alt={store.name}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                        />
+                      </button>
+                    </td>
+
+                    {/* DA */}
+                    <td className="py-3.5 px-2 text-center text-slate-400 text-xs">—</td>
+
+                    {/* Store Info */}
+                    <td className="py-3.5 px-3">
+                      <div className="flex items-center gap-1.5 mb-1">
+                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${tierClass}`}>
+                          {store.tier}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          {store.segment}
+                        </span>
+                        <span className="text-[10px] font-mono font-semibold text-slate-400">
+                          #{store.id}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleRow(store.id)}
+                        className="text-slate-900 hover:text-[#00702a] font-bold text-[13px] text-left cursor-pointer block transition-colors"
+                      >
+                        {store.name}
+                      </button>
+                      <p className="text-[11px] text-slate-500 leading-snug mt-0.5 max-w-md line-clamp-2">
+                        {store.fullAddress}
+                      </p>
+                    </td>
+
+                    {/* Khu vực */}
+                    <td className="py-3.5 px-3 text-center">
+                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                        {store.area}
+                      </span>
+                    </td>
+
+                    {/* Kênh */}
+                    <td className="py-3.5 px-2 text-center text-xs text-slate-600 font-medium">
+                      {store.channel}
+                    </td>
+
+                    {/* Geo Link */}
+                    <td className="py-3.5 px-2 text-center">
+                      <a
+                        href={`https://www.google.com/maps?q=${store.lat},${store.lng}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"
+                        title={`Mở bản đồ: ${store.lat}, ${store.lng}`}
+                      >
+                        <MapPin className="w-4 h-4" />
+                      </a>
+                    </td>
+
+                    {/* Perfect Store */}
+                    <td className="py-3.5 px-3 text-center">
+                      {!hasTarget ? (
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 font-bold text-[11px]">
+                          0%
+                        </span>
+                      ) : store.perfectStore ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[11px]">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                          ĐẠT
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-bold text-[11px]">
+                          <XCircle className="w-3.5 h-3.5 text-rose-500" />
+                          RỚT
+                        </span>
+                      )}
+                    </td>
+
+                    {/* Ngày tạo */}
+                    <td className="py-3.5 px-3 text-center text-slate-600 text-xs font-mono whitespace-nowrap">
+                      {store.createdDate}
+                    </td>
+
+                    {/* Sale */}
+                    <td className="py-3.5 px-3 text-center font-semibold text-slate-800 text-xs">
+                      {store.saleName}
+                    </td>
+
+                    {/* Loại */}
+                    <td className="py-3.5 px-2 text-center">
+                      <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100 font-bold text-[11px]">
+                        {store.chainType}
+                      </span>
+                    </td>
+
+                    {/* Phản hồi */}
+                    <td className="py-3.5 px-3 text-center text-slate-500 text-xs">
+                      {store.lastFeedback}
+                    </td>
+
+                    {/* Cập nhật cuối */}
+                    <td className="py-3.5 px-3 text-center text-slate-500 text-[11px] font-mono whitespace-nowrap">
+                      {store.lastUpdated}
+                    </td>
+
+                    {/* Contact Center KPI */}
+                    <td className="py-3.5 px-2 text-center font-bold text-slate-700 text-xs font-mono">
+                      {store.contactKpi}
+                    </td>
+
+                    {/* KAS/KAE KPI */}
+                    <td className="py-3.5 px-2.5 text-center font-bold text-emerald-700 text-xs font-mono">
+                      {store.kasKpi}
+                    </td>
+                  </tr>
+
+                  {/* ========================================================================= */}
+                  {/* EXPANDABLE ACCORDION DETAIL ROW (Executive Dark Navy Panel) */}
+                  {/* ========================================================================= */}
+                  {isExpanded && (
+                    <tr className="bg-gradient-to-b from-[#061838] to-[#030e24] text-white">
+                      <td colSpan={16} className="p-0 border-b-2 border-emerald-500/30">
+                        {renderStoreDetailPanel(store)}
                       </td>
                     </tr>
                   )}
