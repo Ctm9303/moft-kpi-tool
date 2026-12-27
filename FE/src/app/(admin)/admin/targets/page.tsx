@@ -366,8 +366,12 @@ export default function TargetManagementPage() {
       {/* Tabs Switcher */}
       <div className="flex items-center space-x-2 border-b border-slate-200">
         <button
-          onClick={() => setActiveTab("kpi")}
-          className={`px-4 py-2 text-xs font-bold transition-colors border-b-2 ${
+          type="button"
+          onClick={() => {
+            setActiveTab("kpi");
+            loadKpiTargets(1);
+          }}
+          className={`px-4 py-2 text-xs font-bold transition-colors border-b-2 cursor-pointer ${
             activeTab === "kpi"
               ? "border-blue-600 text-blue-600"
               : "border-transparent text-slate-500 hover:text-slate-800"
@@ -376,8 +380,12 @@ export default function TargetManagementPage() {
           1. Target All-KPI Cửa Hàng ({kpiTotal.toLocaleString()})
         </button>
         <button
-          onClick={() => setActiveTab("nnd")}
-          className={`px-4 py-2 text-xs font-bold transition-colors border-b-2 ${
+          type="button"
+          onClick={() => {
+            setActiveTab("nnd");
+            loadNndTargets(1);
+          }}
+          className={`px-4 py-2 text-xs font-bold transition-colors border-b-2 cursor-pointer ${
             activeTab === "nnd"
               ? "border-emerald-600 text-emerald-600"
               : "border-transparent text-slate-500 hover:text-slate-800"

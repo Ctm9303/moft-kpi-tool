@@ -1545,110 +1545,181 @@ export default function HeiviewDashboardPage() {
                                 </div>
                               )}
 
-                              {/* Row 1 Cards */}
-                              <div className="grid grid-cols-2 md:grid-cols-5 gap-3.5">
-                                {/* Card: Perfect Store */}
-                                <div className={`rounded-xl p-4 text-center text-white flex flex-col justify-between shadow-lg h-28 border transition-transform hover:-translate-y-0.5 ${
-                                  !hasTarget
-                                    ? "bg-slate-700/80 border-slate-600"
-                                    : store.perfectStore
-                                    ? "bg-gradient-to-br from-[#008f39] to-[#00b84b] border-emerald-300/40"
-                                    : "bg-gradient-to-br from-rose-600 to-red-700 border-rose-400/40"
-                                }`}>
-                                  <span className="text-[10px] font-bold uppercase tracking-wider text-white/85">
-                                    Perfect Store
-                                  </span>
-                                  <span className="text-2xl font-black tracking-tight">{!hasTarget ? "0%" : store.perfectStore ? "ĐẠT" : "RỚT"}</span>
-                                  <span className="text-[10px] text-white/75 font-medium">PICOS Standard</span>
-                                </div>
+                              {/* Row 1 Cards — Nhấn từng ô để mở thẳng tab chi tiết */}
+                              {(() => {
+                                const pricePass = (store.pricePassed ?? 6) >= (store.priceTotal ?? 6);
+                                const fsPass = (store.fsActual ?? 55) >= (store.targetFs || 50);
+                                const nndPassFlag = store.nndPass !== false;
+                                const failReasons: string[] = [];
+                                if (!nndPassFlag) failReasons.push(`NND (${store.nndPassed ?? 0}/${store.nndTotal || 7})`);
+                                if (!fsPass) failReasons.push(`FS (${store.fsActual ?? 0}%/${store.targetFs || 50}%)`);
+                                if (!pricePass) failReasons.push(`Price Com (${store.pricePassed ?? 0}/${store.priceTotal ?? 6})`);
+                                const firstFailTab = !pricePass ? "Price Compliance" : !fsPass ? "FS" : !nndPassFlag ? "NND" : "Attendance";
+                                return (
+                                  <>
+                                    <div className="grid grid-cols-2 md:grid-cols-5 gap-3.5">
+                                      {/* Card: Perfect Store */}
+                                      <button
+                                        type="button"
+                                        onClick={() => handleTabChange(store.id, firstFailTab)}
+                                        className={`rounded-xl p-4 text-center text-white flex flex-col justify-between shadow-lg h-28 border transition-all hover:-translate-y-0.5 hover:shadow-xl cursor-pointer ${
+                                          !hasTarget
+                                            ? "bg-slate-700/80 border-slate-600"
+                                            : store.perfectStore
+                                            ? "bg-gradient-to-br from-[#008f39] to-[#00b84b] border-emerald-300/40"
+                                            : "bg-gradient-to-br from-rose-600 to-red-700 border-rose-400/50"
+                                        }`}
+                                        title={store.perfectStore ? "Cửa hàng đạt đủ 3 chuẩn Perfect Store" : `Bấm để xem mục bị rớt: ${failReasons.join(", ")}`}
+                                      >
+                                        <span className="text-[10px] font-bold uppercase tracking-wider text-white/85">
+                                          Perfect Store
+                                        </span>
+                                        <span className="text-2xl font-black tracking-tight">{!hasTarget ? "0%" : store.perfectStore ? "ĐẠT" : "RỚT"}</span>
+                                        <span className="text-[10px] text-white/90 font-semibold truncate w-full">
+                                          {!hasTarget
+                                            ? "Chưa có Target"
+                                            : store.perfectStore
+                                            ? "PICOS Standard • Đủ 3/3"
+                                            : failReasons.length > 0
+                                            ? `Rớt: ${failReasons.join(", ")}`
+                                            : "Chưa đạt chuẩn PICOS"}
+                                        </span>
+                                      </button>
 
-                                {/* Card: NND */}
-                                <div className="rounded-xl bg-white/95 p-4 text-center text-slate-900 flex flex-col justify-between shadow-md h-28 border border-white/20 transition-transform hover:-translate-y-0.5">
-                                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">NND</span>
-                                  <span className={`text-2xl font-black ${!hasTarget ? "text-slate-400" : store.nndPass === false ? "text-rose-600" : "text-emerald-600"}`}>
-                                    {!hasTarget
-                                      ? "0%"
-                                      : typeof store.nndPassed === "number"
-                                      ? `${store.nndPassed}/${store.nndTotal || 7}`
-                                      : "ĐẠT"}
-                                  </span>
-                                  <span className="text-[10px] text-slate-400 font-medium">Numeric Distribution</span>
-                                </div>
+                                      {/* Card: NND */}
+                                      <button
+                                        type="button"
+                                        onClick={() => handleTabChange(store.id, "NND")}
+                                        className={`rounded-xl bg-white/95 p-4 text-center text-slate-900 flex flex-col justify-between shadow-md h-28 border transition-all hover:-translate-y-0.5 hover:ring-2 hover:ring-emerald-400 cursor-pointer ${
+                                          hasTarget && !nndPassFlag ? "border-rose-400 ring-2 ring-rose-400/70" : "border-white/20"
+                                        }`}
+                                        title="Nhấn để xem chi tiết bảng NND"
+                                      >
+                                        <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">NND</span>
+                                        <span className={`text-2xl font-black ${!hasTarget ? "text-slate-400" : !nndPassFlag ? "text-rose-600" : "text-emerald-600"}`}>
+                                          {!hasTarget
+                                            ? "0%"
+                                            : typeof store.nndPassed === "number"
+                                            ? `${store.nndPassed}/${store.nndTotal || 7}`
+                                            : "ĐẠT"}
+                                        </span>
+                                        <span className="text-[10px] text-emerald-700 font-semibold">Xem chi tiết NND →</span>
+                                      </button>
 
-                                {/* Card: FS (%) */}
-                                <div className="rounded-xl bg-white/95 p-4 text-center text-slate-900 flex flex-col justify-between shadow-md h-28 border border-white/20 transition-transform hover:-translate-y-0.5">
-                                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">FS (%)</span>
-                                  <span className={`text-2xl font-black ${!hasTarget ? "text-slate-400" : (store.fsActual ?? 55) >= (store.targetFs || 50) ? "text-emerald-600" : "text-rose-600"}`}>
-                                    {!hasTarget ? "0%" : `${store.fsActual ?? 55}/${store.targetFs || 50}`}
-                                  </span>
-                                  <span className="text-[10px] text-slate-400 font-medium">Facing Share</span>
-                                </div>
+                                      {/* Card: FS (%) */}
+                                      <button
+                                        type="button"
+                                        onClick={() => handleTabChange(store.id, "FS")}
+                                        className={`rounded-xl bg-white/95 p-4 text-center text-slate-900 flex flex-col justify-between shadow-md h-28 border transition-all hover:-translate-y-0.5 hover:ring-2 hover:ring-emerald-400 cursor-pointer ${
+                                          hasTarget && !fsPass ? "border-rose-400 ring-2 ring-rose-400/70" : "border-white/20"
+                                        }`}
+                                        title="Nhấn để xem chi tiết bảng Facing Share (FS)"
+                                      >
+                                        <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">FS (%)</span>
+                                        <span className={`text-2xl font-black ${!hasTarget ? "text-slate-400" : fsPass ? "text-emerald-600" : "text-rose-600"}`}>
+                                          {!hasTarget ? "0%" : `${store.fsActual ?? 55}/${store.targetFs || 50}`}
+                                        </span>
+                                        <span className="text-[10px] text-emerald-700 font-semibold">Xem chi tiết FS →</span>
+                                      </button>
 
-                                {/* Card: Visibility */}
-                                <div className="rounded-xl bg-white/95 p-4 text-center text-slate-900 flex flex-col justify-between shadow-md h-28 border border-white/20 transition-transform hover:-translate-y-0.5">
-                                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Visibility</span>
-                                  <span className={`text-2xl font-black ${!hasTarget ? "text-slate-400" : "text-slate-800"}`}>
-                                    {!hasTarget ? "0%" : "1/1"}
-                                  </span>
-                                  <span className="text-[10px] text-slate-400 font-medium">POSM / Display</span>
-                                </div>
+                                      {/* Card: Visibility */}
+                                      <button
+                                        type="button"
+                                        onClick={() => handleTabChange(store.id, "Images")}
+                                        className="rounded-xl bg-white/95 p-4 text-center text-slate-900 flex flex-col justify-between shadow-md h-28 border border-white/20 transition-all hover:-translate-y-0.5 hover:ring-2 hover:ring-emerald-400 cursor-pointer"
+                                        title="Nhấn để xem ảnh trưng bày POSM / Display"
+                                      >
+                                        <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Visibility</span>
+                                        <span className={`text-2xl font-black ${!hasTarget ? "text-slate-400" : "text-emerald-600"}`}>
+                                          {!hasTarget ? "0%" : "1/1"}
+                                        </span>
+                                        <span className="text-[10px] text-slate-500 font-semibold">Xem hình ảnh →</span>
+                                      </button>
 
-                                {/* Card: Price Compliance */}
-                                <div className="rounded-xl bg-white/95 p-4 text-center text-slate-900 flex flex-col justify-between shadow-md h-28 border border-white/20 transition-transform hover:-translate-y-0.5">
-                                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                                    Price Compliance
-                                  </span>
-                                  <span className={`text-2xl font-black ${!hasTarget ? "text-slate-400" : "text-slate-800"}`}>
-                                    {!hasTarget
-                                      ? "0%"
-                                      : `${store.pricePassed ?? 6}/${store.priceTotal ?? 6}`}
-                                  </span>
-                                  <span className="text-[10px] text-slate-400 font-medium">Tuân thủ giá sàn</span>
-                                </div>
-                              </div>
+                                      {/* Card: Price Compliance */}
+                                      <button
+                                        type="button"
+                                        onClick={() => handleTabChange(store.id, "Price Compliance")}
+                                        className={`rounded-xl bg-white/95 p-4 text-center text-slate-900 flex flex-col justify-between shadow-md h-28 border transition-all hover:-translate-y-0.5 hover:ring-2 hover:ring-emerald-400 cursor-pointer ${
+                                          hasTarget && !pricePass ? "border-rose-400 ring-2 ring-rose-400/80 bg-rose-50/95" : "border-white/20"
+                                        }`}
+                                        title="Nhấn để xem chi tiết từng sản phẩm Price Compliance"
+                                      >
+                                        <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                                          Price Compliance
+                                        </span>
+                                        <span className={`text-2xl font-black ${!hasTarget ? "text-slate-400" : pricePass ? "text-emerald-600" : "text-rose-600"}`}>
+                                          {!hasTarget
+                                            ? "0%"
+                                            : `${store.pricePassed ?? 6}/${store.priceTotal ?? 6}`}
+                                        </span>
+                                        <span className={`text-[10px] font-semibold ${hasTarget && !pricePass ? "text-rose-600" : "text-emerald-700"}`}>
+                                          {hasTarget && !pricePass ? "Chưa đạt giá sàn →" : "Xem chi tiết giá →"}
+                                        </span>
+                                      </button>
+                                    </div>
 
-                              {/* Row 2 Cards */}
-                              <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5 max-w-4xl">
-                                {/* Card: Sales Fundamental */}
-                                <div className={`rounded-xl p-4 text-center text-white flex flex-col justify-between shadow-lg h-28 border transition-transform hover:-translate-y-0.5 ${
-                                  !hasTarget
-                                    ? "bg-slate-700/80 border-slate-600"
-                                    : "bg-gradient-to-br from-[#008f39] to-[#059669] border-emerald-300/40"
-                                }`}>
-                                  <span className="text-[10px] font-bold uppercase tracking-wider text-white/85">
-                                    Sales Fundamental
-                                  </span>
-                                  <span className="text-2xl font-black">{!hasTarget ? "0%" : "3/3"}</span>
-                                  <span className="text-[10px] text-white/75 font-medium">Chỉ số nền tảng</span>
-                                </div>
+                                    {/* Row 2 Cards */}
+                                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5 max-w-4xl">
+                                      {/* Card: Sales Fundamental */}
+                                      <button
+                                        type="button"
+                                        onClick={() => handleTabChange(store.id, "Attendance")}
+                                        className={`rounded-xl p-4 text-center text-white flex flex-col justify-between shadow-lg h-28 border transition-all hover:-translate-y-0.5 cursor-pointer ${
+                                          !hasTarget
+                                            ? "bg-slate-700/80 border-slate-600"
+                                            : "bg-gradient-to-br from-[#008f39] to-[#059669] border-emerald-300/40"
+                                        }`}
+                                      >
+                                        <span className="text-[10px] font-bold uppercase tracking-wider text-white/85">
+                                          Sales Fundamental
+                                        </span>
+                                        <span className="text-2xl font-black">{!hasTarget ? "0%" : "3/3"}</span>
+                                        <span className="text-[10px] text-white/80 font-medium">Xem Attendance →</span>
+                                      </button>
 
-                                {/* Card: Planogram */}
-                                <div className="rounded-xl bg-white/95 p-4 text-center text-slate-900 flex flex-col justify-between shadow-md h-28 border border-white/20 transition-transform hover:-translate-y-0.5">
-                                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Planogram</span>
-                                  <span className={`text-2xl font-black ${!hasTarget ? "text-slate-400" : "text-emerald-600"}`}>
-                                    {!hasTarget ? "0%" : "ĐẠT"}
-                                  </span>
-                                  <span className="text-[10px] text-slate-400 font-medium">Sơ đồ trưng bày</span>
-                                </div>
+                                      {/* Card: Planogram */}
+                                      <button
+                                        type="button"
+                                        onClick={() => handleTabChange(store.id, "Planogram")}
+                                        className="rounded-xl bg-white/95 p-4 text-center text-slate-900 flex flex-col justify-between shadow-md h-28 border border-white/20 transition-all hover:-translate-y-0.5 hover:ring-2 hover:ring-emerald-400 cursor-pointer"
+                                      >
+                                        <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Planogram</span>
+                                        <span className={`text-2xl font-black ${!hasTarget ? "text-slate-400" : "text-emerald-600"}`}>
+                                          {!hasTarget ? "0%" : "ĐẠT"}
+                                        </span>
+                                        <span className="text-[10px] text-emerald-700 font-semibold">Xem Planogram →</span>
+                                      </button>
 
-                                {/* Card: SOD (%) */}
-                                <div className="rounded-xl bg-white/95 p-4 text-center text-slate-900 flex flex-col justify-between shadow-md h-28 border border-white/20 transition-transform hover:-translate-y-0.5">
-                                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">SOD (%)</span>
-                                  <span className={`text-2xl font-black ${!hasTarget ? "text-slate-400" : "text-emerald-600"}`}>
-                                    {!hasTarget ? "0%" : "94/50"}
-                                  </span>
-                                  <span className="text-[10px] text-slate-400 font-medium">Share of Display</span>
-                                </div>
+                                      {/* Card: SOD (%) */}
+                                      <button
+                                        type="button"
+                                        onClick={() => handleTabChange(store.id, "FS")}
+                                        className="rounded-xl bg-white/95 p-4 text-center text-slate-900 flex flex-col justify-between shadow-md h-28 border border-white/20 transition-all hover:-translate-y-0.5 hover:ring-2 hover:ring-emerald-400 cursor-pointer"
+                                      >
+                                        <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">SOD (%)</span>
+                                        <span className={`text-2xl font-black ${!hasTarget ? "text-slate-400" : "text-emerald-600"}`}>
+                                          {!hasTarget ? "0%" : "94/50"}
+                                        </span>
+                                        <span className="text-[10px] text-slate-500 font-semibold">Share of Display →</span>
+                                      </button>
 
-                                {/* Card: PowerClaim */}
-                                <div className="rounded-xl bg-white/95 p-4 text-center text-slate-900 flex flex-col justify-between shadow-md h-28 border border-white/20 transition-transform hover:-translate-y-0.5">
-                                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">PowerClaim</span>
-                                  <span className={`text-2xl font-black ${!hasTarget ? "text-slate-400" : "text-slate-800"}`}>
-                                    {!hasTarget ? "0%" : "7/3"}
-                                  </span>
-                                  <span className="text-[10px] text-slate-400 font-medium">Vật phẩm nổi bật</span>
-                                </div>
-                              </div>
+                                      {/* Card: PowerClaim */}
+                                      <button
+                                        type="button"
+                                        onClick={() => handleTabChange(store.id, "Images")}
+                                        className="rounded-xl bg-white/95 p-4 text-center text-slate-900 flex flex-col justify-between shadow-md h-28 border border-white/20 transition-all hover:-translate-y-0.5 hover:ring-2 hover:ring-emerald-400 cursor-pointer"
+                                      >
+                                        <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">PowerClaim</span>
+                                        <span className={`text-2xl font-black ${!hasTarget ? "text-slate-400" : "text-slate-800"}`}>
+                                          {!hasTarget ? "0%" : "7/3"}
+                                        </span>
+                                        <span className="text-[10px] text-slate-500 font-semibold">Xem hình ảnh →</span>
+                                      </button>
+                                    </div>
+                                  </>
+                                );
+                              })()}
                             </div>
                           )}
 
@@ -2558,7 +2629,7 @@ export default function HeiviewDashboardPage() {
                                             <td className="p-2 text-center font-mono font-bold text-slate-100 border-r border-[#1e3a6c]">
                                               {item.actualPrice}
                                             </td>
-                                            <td className="p-2 text-center font-bold text-emerald-400">
+                                            <td className={`p-2 text-center font-bold ${item.result === "Rớt" ? "text-rose-400" : "text-emerald-400"}`}>
                                               {item.result}
                                             </td>
                                           </tr>
