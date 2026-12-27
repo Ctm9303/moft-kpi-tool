@@ -121,7 +121,7 @@ async def detect_facings(
             shutil.copyfileobj(up.file, buffer)
 
         try:
-            results = yolo_model.predict(source=str(temp_input), conf=0.10, save=False)
+            results = yolo_model.predict(source=str(temp_input), conf=0.10, device="cpu", save=False)
             result = results[0]
 
             detected_skus: Dict[str, int] = {}
