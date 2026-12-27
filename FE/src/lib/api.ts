@@ -383,6 +383,13 @@ export const staffOrgApi = {
     }),
   getPortalMyStores: (staffCode?: string) =>
     apiFetch<any>(`/admin/portal/my-stores${staffCode ? `?staff_code=${encodeURIComponent(staffCode)}` : ""}`),
+  getPortalBackupStores: (excludeOutletId?: string) =>
+    apiFetch<any>(`/admin/portal/backup-stores${excludeOutletId ? `?exclude_outlet_id=${encodeURIComponent(excludeOutletId)}` : ""}`),
+  activateBackupStore: (body: { failed_outlet_id: string; replacement_outlet_id: string; reason: string }) =>
+    apiFetch<any>("/admin/portal/activate-backup", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   getStaffStores: (params: { page?: number; per_page?: number; search?: string } = {}) => {
     const q = new URLSearchParams();
     if (params.page) q.set("page", String(params.page));

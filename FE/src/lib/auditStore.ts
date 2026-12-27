@@ -72,6 +72,7 @@ export interface HistoryAuditItem {
 const STORAGE_KEY = "moft_saved_audits_v2";
 const DRAFT_KEY = "moft_audit_drafts_v1";
 const PERIOD_LOCK_KEY = "moft_period_lock_status";
+const OFFLINE_QUEUE_KEY = "moft_offline_sync_queue_v1";
 
 // Helper lưu dữ liệu an toàn - Tự động nén và xử lý QuotaExceededError khi ảnh quá nặng
 function safeSaveAudits(all: Record<string, SavedAudit>) {
@@ -211,7 +212,7 @@ export const auditStore = {
     }
   },
 
-  // KAS nộp bài kiểm toán -> Chuyển sang PENDING_QC & đồng bộ ngay vào MySQL
+  // KAS nộp bài kiểm toán -> Chuyển sang PENDING_QC & đồng bộ ngay vào MySQL (hoặc đẩy vào Hàng đợi Offline)
   saveKasAudit(audit: Omit<SavedAudit, "updatedAt" | "status"> & { status?: SavedAudit["status"] }) {
     if (typeof window === "undefined") return;
     const all = this.getAll();
@@ -226,12 +227,111 @@ export const auditStore = {
     // Tự động xóa bản nháp sau khi đã nộp chính thức
     this.deleteDraft(audit.outletId);
 
-    // Đẩy trực tiếp lên MySQL (kas_portal_audits) để Admin & HeiView trên máy khác đọc được ngay
-    portalAuditApi.upsert(finalAudit).catch(() => {});
+    // Đẩy lên MySQL; nếu đang mất mạng hoặc lỗi mạng -> lưu vào Hàng đợi Offline để tự đồng bộ lại
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      this.enqueueOfflineAudit(finalAudit);
+    } else {
+      portalAuditApi
+        .upsert(finalAudit)
+        .then((res) => {
+          if (res?.success) {
+            this.removeFromOfflineQueue(finalAudit.outletId);
+          } else {
+            this.enqueueOfflineAudit(finalAudit);
+          }
+        })
+        .catch(() => {
+          this.enqueueOfflineAudit(finalAudit);
+        });
+    }
 
     // Bắn event để các tab hoặc component khác cập nhật realtime
     window.dispatchEvent(new CustomEvent("moft_audit_updated", { detail: { outletId: audit.outletId, status: finalAudit.status } }));
     return finalAudit;
+  },
+
+  // ===== HÀNG ĐỢI ĐỒNG BỘ OFFLINE (OFFLINE-FIRST SYNC QUEUE) =====
+  getOfflineQueue(): SavedAudit[] {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  },
+
+  enqueueOfflineAudit(audit: SavedAudit) {
+    if (typeof window === "undefined") return;
+    const queue = this.getOfflineQueue().filter((item) => item.outletId !== audit.outletId);
+    queue.push(audit);
+    try {
+      localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+    } catch {
+      // Nếu đầy bộ nhớ, chỉ giữ thông tin gọn để đảm bảo không mất kết quả
+      const lightAudit: SavedAudit = {
+        ...audit,
+        photos: { overview: [], selfie: [], mainshelf: [], posm: [], checkin: null },
+      };
+      try {
+        localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify([...queue.slice(0, -1), lightAudit]));
+      } catch {
+        // ignore
+      }
+    }
+    window.dispatchEvent(new CustomEvent("moft_offline_queue_changed", { detail: { count: queue.length } }));
+  },
+
+  removeFromOfflineQueue(outletId: string) {
+    if (typeof window === "undefined") return;
+    const prev = this.getOfflineQueue();
+    const next = prev.filter((item) => item.outletId !== outletId);
+    if (next.length !== prev.length) {
+      try {
+        localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      window.dispatchEvent(new CustomEvent("moft_offline_queue_changed", { detail: { count: next.length } }));
+    }
+  },
+
+  async syncOfflineQueue(): Promise<{ synced: number; failed: number }> {
+    if (typeof window === "undefined") return { synced: 0, failed: 0 };
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      return { synced: 0, failed: this.getOfflineQueue().length };
+    }
+    const queue = this.getOfflineQueue();
+    if (queue.length === 0) return { synced: 0, failed: 0 };
+
+    let synced = 0;
+    const remaining: SavedAudit[] = [];
+
+    for (const item of queue) {
+      try {
+        const res = await portalAuditApi.upsert(item);
+        if (res?.success) {
+          synced++;
+        } else {
+          remaining.push(item);
+        }
+      } catch {
+        remaining.push(item);
+      }
+    }
+
+    try {
+      localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(remaining));
+    } catch {
+      // ignore
+    }
+    window.dispatchEvent(new CustomEvent("moft_offline_queue_changed", { detail: { count: remaining.length } }));
+    if (synced > 0) {
+      window.dispatchEvent(new CustomEvent("moft_audit_updated", { detail: { synced: true } }));
+    }
+    return { synced, failed: remaining.length };
   },
 
   // === QUẢN LÝ BẢN NHÁP (AUTO-SAVE DRAFT) & CRUD ===
@@ -369,17 +469,22 @@ export const auditStore = {
     return all[outletId] || null;
   },
 
-  // Hẹn lịch viếng thăm lại (Revisit)
-  revisitAudit(outletId: string, revisitDate: string, reason: string) {
+  // Hẹn lịch viếng thăm lại (Revisit) -> Đồng bộ MySQL hoặc đẩy Hàng đợi Offline
+  revisitAudit(
+    outletId: string,
+    revisitDate: string,
+    reason: string,
+    meta?: { outletName?: string; outletAddress?: string; outletSegment?: string; auditorName?: string }
+  ) {
     if (typeof window === "undefined") return;
     const all = this.getAll();
     if (!all[outletId]) {
       all[outletId] = {
         outletId,
-        outletName: "Cửa hàng hẹn Revisit",
-        outletAddress: "",
-        outletSegment: "",
-        auditorName: "Đoàn Anh Quân",
+        outletName: meta?.outletName || "Cửa hàng hẹn Revisit",
+        outletAddress: meta?.outletAddress || "",
+        outletSegment: meta?.outletSegment || "",
+        auditorName: meta?.auditorName || "Đoàn Anh Quân",
         status: "PENDING_QC",
         auditDate: new Date().toISOString(),
         geoPoint: { lat: "0", lng: "0" },
@@ -396,23 +501,45 @@ export const auditStore = {
     } else {
       all[outletId].revisitDate = revisitDate;
       all[outletId].revisitReason = reason;
+      if (meta?.outletName && all[outletId].outletName === "Cửa hàng hẹn Revisit") {
+        all[outletId].outletName = meta.outletName;
+      }
+      all[outletId].noteText = `Hẹn Revisit ngày ${revisitDate}: ${reason}`;
       all[outletId].updatedAt = new Date().toISOString();
     }
     safeSaveAudits(all);
-    window.dispatchEvent(new CustomEvent("moft_audit_updated", { detail: { outletId, status: all[outletId].status } }));
+
+    const record = all[outletId];
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      this.enqueueOfflineAudit(record);
+    } else {
+      portalAuditApi
+        .upsert(record)
+        .then((res) => {
+          if (!res?.success) this.enqueueOfflineAudit(record);
+        })
+        .catch(() => this.enqueueOfflineAudit(record));
+    }
+
+    window.dispatchEvent(new CustomEvent("moft_audit_updated", { detail: { outletId, status: record.status } }));
   },
 
-  // Đổi cửa hàng thay thế (Replace Outlet)
-  replaceOutlet(oldOutletId: string, newOutletId: string, reason: string) {
+  // Đổi cửa hàng thay thế (Replace Outlet) -> Đồng bộ MySQL hoặc đẩy Hàng đợi Offline
+  replaceOutlet(
+    oldOutletId: string,
+    newOutletId: string,
+    reason: string,
+    meta?: { outletName?: string; outletAddress?: string; outletSegment?: string; auditorName?: string }
+  ) {
     if (typeof window === "undefined") return;
     const all = this.getAll();
     if (!all[oldOutletId]) {
       all[oldOutletId] = {
         outletId: oldOutletId,
-        outletName: "Cửa hàng đã thay thế",
-        outletAddress: "",
-        outletSegment: "",
-        auditorName: "Đoàn Anh Quân",
+        outletName: meta?.outletName || "Cửa hàng đã thay thế",
+        outletAddress: meta?.outletAddress || "",
+        outletSegment: meta?.outletSegment || "",
+        auditorName: meta?.auditorName || "Đoàn Anh Quân",
         status: "REJECTED",
         auditDate: new Date().toISOString(),
         geoPoint: { lat: "0", lng: "0" },
@@ -431,6 +558,19 @@ export const auditStore = {
       all[oldOutletId].updatedAt = new Date().toISOString();
     }
     safeSaveAudits(all);
+
+    const record = all[oldOutletId];
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      this.enqueueOfflineAudit(record);
+    } else {
+      portalAuditApi
+        .upsert(record)
+        .then((res) => {
+          if (!res?.success) this.enqueueOfflineAudit(record);
+        })
+        .catch(() => this.enqueueOfflineAudit(record));
+    }
+
     window.dispatchEvent(new CustomEvent("moft_audit_updated", { detail: { outletId: oldOutletId, status: "REPLACED" } }));
   },
 

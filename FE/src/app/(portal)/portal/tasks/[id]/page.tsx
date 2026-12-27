@@ -32,7 +32,7 @@ import {
 } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
 import { auditStore, HistoryAuditItem } from "@/lib/auditStore";
-import { feedbackApi } from "@/lib/api";
+import { feedbackApi, staffOrgApi } from "@/lib/api";
 
 // ============================================================================
 // DATA DEFINITIONS & CONSTANTS
@@ -241,33 +241,76 @@ export default function MobileTaskDetailPage() {
   const [disputeReason, setDisputeReason] = useState("");
   const [revisitDateInput, setRevisitDateInput] = useState("2026-11-25");
   const [revisitReasonInput, setRevisitReasonInput] = useState("");
-  const [replaceTargetOutletId, setReplaceTargetOutletId] = useState("69228999");
+  const [replaceTargetOutletId, setReplaceTargetOutletId] = useState("");
   const [replaceReasonInput, setReplaceReasonInput] = useState("");
+  const [backupStores, setBackupStores] = useState<
+    Array<{ outlet_id: string; outlet_name: string; address: string; province: string; tier: string; source: string }>
+  >([]);
+  const [isActivatingBackup, setIsActivatingBackup] = useState(false);
 
-  // Exception 1: Revisit
+  // Exception 1: Revisit (Đồng bộ MySQL / Offline Queue)
   const handleConfirmRevisit = () => {
     if (!revisitReasonInput.trim()) {
       error("Thiếu lý do", "Vui lòng nhập lý do hẹn thăm lại điểm bán.");
       return;
     }
-    auditStore.revisitAudit(taskId, revisitDateInput, revisitReasonInput);
-    success("Đã ghi nhận Revisit!", `Đã lên lịch hẹn thăm lại cửa hàng vào ngày ${revisitDateInput}.`);
+    auditStore.revisitAudit(taskId, revisitDateInput, revisitReasonInput, {
+      outletName: storeNameHvn,
+      outletAddress: storeAddressHvn,
+      outletSegment: storeSegment,
+    });
+    const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
+    success(
+      "Đã ghi nhận Revisit!",
+      isOffline
+        ? `Đã lưu tạm lịch hẹn thăm lại ngày ${revisitDateInput} (sẽ tự đồng bộ khi có mạng).`
+        : `Đã lên lịch hẹn thăm lại cửa hàng vào ngày ${revisitDateInput} và đồng bộ lên hệ thống.`
+    );
     setTimeout(() => {
       router.push("/portal/tasks");
     }, 700);
   };
 
-  // Exception 1: Replace Outlet
-  const handleConfirmReplace = () => {
+  // Exception 1: Replace Outlet (Kích hoạt CH dự phòng ToVisit 2 thật từ MySQL)
+  const handleConfirmReplace = async () => {
+    if (!replaceTargetOutletId) {
+      error("Chưa chọn cửa hàng dự phòng", "Vui lòng chọn 1 cửa hàng dự phòng từ danh sách ToVisit 2.");
+      return;
+    }
     if (!replaceReasonInput.trim()) {
       error("Thiếu lý do", "Vui lòng nhập lý do đổi sang cửa hàng thay thế.");
       return;
     }
-    auditStore.replaceOutlet(taskId, replaceTargetOutletId, replaceReasonInput);
-    success("Đã đổi cửa hàng thay thế!", `Đã kích hoạt đổi sang cửa hàng dự phòng ${replaceTargetOutletId}.`);
-    setTimeout(() => {
-      router.push(`/portal/tasks/${replaceTargetOutletId}`);
-    }, 700);
+    setIsActivatingBackup(true);
+    try {
+      if (typeof navigator === "undefined" || navigator.onLine) {
+        const res = await staffOrgApi.activateBackupStore({
+          failed_outlet_id: taskId,
+          replacement_outlet_id: replaceTargetOutletId,
+          reason: replaceReasonInput.trim(),
+        });
+        if (!res?.success) {
+          error("Không thể kích hoạt CH dự phòng", res?.message || "Vui lòng thử lại sau.");
+          setIsActivatingBackup(false);
+          return;
+        }
+      }
+      auditStore.replaceOutlet(taskId, replaceTargetOutletId, replaceReasonInput.trim(), {
+        outletName: storeNameHvn,
+        outletAddress: storeAddressHvn,
+        outletSegment: storeSegment,
+      });
+      success(
+        "Đã kích hoạt CH thay thế!",
+        `Đã gắn cửa hàng dự phòng #${replaceTargetOutletId} vào tuyến của bạn và ghi nhật ký Admin.`
+      );
+      setTimeout(() => {
+        router.push(`/portal/tasks/${replaceTargetOutletId}`);
+      }, 700);
+    } catch {
+      error("Lỗi kết nối", "Không thể kích hoạt cửa hàng dự phòng lúc này.");
+      setIsActivatingBackup(false);
+    }
   };
 
   // Exception 2: Dispute
@@ -342,6 +385,31 @@ export default function MobileTaskDetailPage() {
         setKasFeedbackList(res.data.items);
       }
     }).catch(() => {});
+
+    // 4. Tải danh sách cửa hàng dự phòng thật (ToVisit 2 / Backup pool) từ MySQL
+    staffOrgApi.getPortalBackupStores(taskId).then((res) => {
+      if (res?.success && Array.isArray(res.data)) {
+        setBackupStores(res.data);
+        if (res.data.length > 0) {
+          setReplaceTargetOutletId(String(res.data[0].outlet_id));
+        }
+      }
+    }).catch(() => {});
+
+    // 5. Nếu chưa có metadata từ OUTLET_METADATA, tải tên/địa chỉ thật từ danh sách tuyến của KAS
+    if (!OUTLET_METADATA[taskId]) {
+      staffOrgApi.getPortalMyStores().then((res) => {
+        if (res?.success && Array.isArray(res.data)) {
+          const matched = res.data.find((s: any) => String(s.outlet_code || s.outlet_id) === taskId);
+          if (matched) {
+            setStoreNameHvn(matched.outlet_name || `Cửa hàng ${taskId}`);
+            setStoreAddressHvn(matched.address || "");
+            setStoreSegment(matched.segment || "Mini");
+            setStoreAccount(matched.account || "Key Account");
+          }
+        }
+      }).catch(() => {});
+    }
 
     return () => {
       window.removeEventListener("moft_period_lock_changed", handlePeriodChange);
@@ -595,9 +663,17 @@ export default function MobileTaskDetailPage() {
         noteText,
       });
 
+      const wasRejected = currentAudit?.status === "REJECTED";
+      const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
       success(
-        "Lưu lại & Gửi kết quả thành công!",
-        `Cửa hàng ${taskId} (${storeNameHvn}) đã chuyển sang trạng thái ĐÃ THỰC HIỆN và được truyền sang Admin để QC duyệt.`
+        isOffline
+          ? "Đã lưu vào Hàng đợi Offline!"
+          : wasRejected
+          ? "Đã sửa & Nộp lại duyệt QC!"
+          : "Lưu lại & Gửi kết quả thành công!",
+        isOffline
+          ? `Thiết bị đang mất mạng. Phiếu CH ${taskId} (${storeNameHvn}) đã được lưu an toàn và sẽ tự đồng bộ lên MySQL khi có mạng.`
+          : `Cửa hàng ${taskId} (${storeNameHvn}) đã chuyển sang trạng thái CHỜ DUYỆT QC và đồng bộ lên Admin Portal.`
       );
 
       setTimeout(() => {
@@ -789,7 +865,11 @@ export default function MobileTaskDetailPage() {
                     <span className="bg-rose-200 text-rose-900 text-[10px] px-1.5 py-0.2 rounded font-bold">REJECTED</span>
                   </div>
                   <p className="text-[11px] text-rose-700 mt-1">
-                    <strong>Lý do từ QC:</strong> {currentAudit.noteText || "Không đạt tiêu chí đối soát hoặc hình ảnh chưa chuẩn"}
+                    <strong>Lý do từ QC:</strong>{" "}
+                    {currentAudit.rejectReason || currentAudit.noteText || "Không đạt tiêu chí đối soát hoặc hình ảnh chưa chuẩn"}
+                  </p>
+                  <p className="text-[10px] text-rose-600 mt-1">
+                    👉 Bạn có thể chỉnh sửa lại ảnh/số liệu ngay bên dưới rồi bấm <strong>&quot;SỬA &amp; GỬI LẠI DUYỆT QC&quot;</strong>, hoặc gửi Khiếu nại (Dispute).
                   </p>
                 </div>
               </div>
@@ -1225,19 +1305,28 @@ export default function MobileTaskDetailPage() {
                     </div>
                     <div>
                       <label className="text-[11px] font-semibold text-slate-600 block mb-1">
-                        Chọn CH dự phòng cùng tuyến/kênh:
+                        Chọn CH dự phòng (ToVisit 2 / Hệ thống MySQL):
                       </label>
-                      <select
-                        value={replaceTargetOutletId}
-                        onChange={(e) => setReplaceTargetOutletId(e.target.value)}
-                        disabled={isLocked}
-                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs bg-white focus:ring-1 focus:ring-emerald-500"
-                      >
-                        <option value="69228999">69228999 - TẠP HÓA HOÀNG GIA (Đà Nẵng)</option>
-                        <option value="63209988">63209988 - WINMART+ TIMES CITY T1 (Hà Nội)</option>
-                        <option value="65701122">65701122 - BÁCH HÓA XANH NGUYỄN THỊ TÚ (Bình Tân)</option>
-                        <option value="61409911">61409911 - WINMART+ CẨM PHẢ (Quảng Ninh)</option>
-                      </select>
+                      {backupStores.length === 0 ? (
+                        <div className="px-2.5 py-2 border border-dashed border-slate-300 rounded text-[11px] text-slate-500 bg-slate-50">
+                          Chưa có cửa hàng dự phòng nào khác trong cơ sở dữ liệu.
+                        </div>
+                      ) : (
+                        <select
+                          value={replaceTargetOutletId}
+                          onChange={(e) => setReplaceTargetOutletId(e.target.value)}
+                          disabled={isLocked || isActivatingBackup}
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs bg-white focus:ring-1 focus:ring-emerald-500"
+                        >
+                          {backupStores.map((bs) => (
+                            <option key={bs.outlet_id} value={bs.outlet_id}>
+                              {bs.outlet_id} - {bs.outlet_name}
+                              {bs.province ? ` (${bs.province})` : ""}
+                              {bs.source === "TOVISIT_2" ? " [ToVisit 2]" : ""}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </div>
                     <div>
                       <label className="text-[11px] font-semibold text-slate-600 block mb-1">
@@ -1247,7 +1336,7 @@ export default function MobileTaskDetailPage() {
                         type="text"
                         value={replaceReasonInput}
                         onChange={(e) => setReplaceReasonInput(e.target.value)}
-                        disabled={isLocked}
+                        disabled={isLocked || isActivatingBackup}
                         placeholder="Ví dụ: Cửa hàng đóng cửa vĩnh viễn/sửa chữa dài ngày..."
                         className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs bg-white focus:ring-1 focus:ring-emerald-500"
                       />
@@ -1255,11 +1344,11 @@ export default function MobileTaskDetailPage() {
                     <button
                       type="button"
                       onClick={handleConfirmReplace}
-                      disabled={isLocked}
-                      className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-bold text-xs shadow-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                      disabled={isLocked || isActivatingBackup || backupStores.length === 0}
+                      className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-bold text-xs shadow-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
                     >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Kích hoạt đổi sang CH này</span>
+                      <RefreshCw className={`w-3.5 h-3.5 ${isActivatingBackup ? "animate-spin" : ""}`} />
+                      <span>{isActivatingBackup ? "Đang kích hoạt..." : "Kích hoạt đổi sang CH này"}</span>
                     </button>
                   </div>
                 </div>
@@ -1976,7 +2065,15 @@ export default function MobileTaskDetailPage() {
             className="w-full sm:w-auto flex-1 max-w-md py-3 px-6 bg-[#00875a] hover:bg-[#00704a] active:scale-[0.99] text-white font-bold text-xs uppercase tracking-wider rounded-md shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50"
           >
             <CheckCircle2 className="w-4 h-4" />
-            <span>{isSubmitting ? "ĐANG ĐỒNG BỘ DỮ LIỆU..." : isLocked ? "KỲ ĐÃ KHÓA SỔ (CHỈ XEM)" : "LƯU LẠI & GỬI KẾT QUẢ KHẢO SÁT"}</span>
+            <span>
+              {isSubmitting
+                ? "ĐANG ĐỒNG BỘ DỮ LIỆU..."
+                : isLocked
+                ? "KỲ ĐÃ KHÓA SỔ (CHỈ XEM)"
+                : currentAudit?.status === "REJECTED"
+                ? "SỬA & GỬI LẠI DUYỆT QC (RESUBMIT)"
+                : "LƯU LẠI & GỬI KẾT QUẢ KHẢO SÁT"}
+            </span>
           </button>
         </div>
       </main>

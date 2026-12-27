@@ -115,6 +115,8 @@ Route::prefix('v1')->group(function () {
         Route::delete('/positions/{id}', [StaffOrgController::class, 'destroyPosition']);
         Route::get('/organization', [StaffOrgController::class, 'organization']);
         Route::get('/portal/my-stores', [StaffOrgController::class, 'portalMyStores']);
+        Route::get('/portal/backup-stores', [StaffOrgController::class, 'portalBackupStores']);
+        Route::post('/portal/activate-backup', [StaffOrgController::class, 'activateBackupStore']);
 
         // Thuật toán Greedy Kế hoạch ToVisit - FULL CRUD
         Route::post('/tovisit/generate', [ToVisitController::class, 'generate']);

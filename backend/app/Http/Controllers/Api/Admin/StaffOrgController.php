@@ -145,7 +145,9 @@ class StaffOrgController extends BaseApiController
                 'o.segment',
                 'o.tier',
                 'o.area_id',
-                'o.account'
+                'o.account',
+                'o.latitude',
+                'o.longitude'
             );
 
         if ($staffCode !== '') {
@@ -172,6 +174,8 @@ class StaffOrgController extends BaseApiController
                 'area' => $r->area_id ?: 'GHCM',
                 'region' => $r->province ?: '',
                 'account' => $r->account ?: '',
+                'latitude' => $r->latitude !== null ? (float)$r->latitude : null,
+                'longitude' => $r->longitude !== null ? (float)$r->longitude : null,
             ];
         }
 
@@ -195,7 +199,9 @@ class StaffOrgController extends BaseApiController
                     'o.segment',
                     'o.tier',
                     'o.area_id',
-                    'o.account'
+                    'o.account',
+                    'o.latitude',
+                    'o.longitude'
                 );
 
             if ($staffCode !== '') {
@@ -231,12 +237,134 @@ class StaffOrgController extends BaseApiController
                     'area' => $r->area_id ?: 'GHCM',
                     'region' => $r->province ?: '',
                     'account' => $r->account ?: '',
+                    'latitude' => $r->latitude !== null ? (float)$r->latitude : null,
+                    'longitude' => $r->longitude !== null ? (float)$r->longitude : null,
                 ];
                 if (count($resultMap) >= $limit) break;
             }
         }
 
         return $this->successResponse(array_values($resultMap), 'Lấy danh sách cửa hàng Portal KAS thành công.');
+    }
+
+    /**
+     * GET /api/v1/admin/portal/backup-stores?exclude_outlet_id=...
+     * Lấy danh sách cửa hàng dự phòng (ToVisit 2 hoặc cửa hàng khác trong DB) để KAS kích hoạt thay thế khi điểm bán đóng cửa
+     */
+    public function portalBackupStores(Request $request): JsonResponse
+    {
+        $excludeId = trim((string)$request->input('exclude_outlet_id', ''));
+        $map = [];
+
+        // 1. Ưu tiên cửa hàng trong tovisit_plans có tovisit_type = 2 (Dự phòng chính thức)
+        $backupPlans = DB::table('tovisit_plans as tp')
+            ->join('outlets as o', 'tp.outlet_id', '=', 'o.id')
+            ->where('tp.tovisit_type', 2)
+            ->when($excludeId !== '', fn($q) => $q->where('o.id', '!=', $excludeId))
+            ->select('o.id', 'o.name', 'o.address', 'o.district', 'o.province', 'o.tier', 'o.segment', 'o.area_id', 'o.latitude', 'o.longitude')
+            ->limit(25)
+            ->get();
+
+        foreach ($backupPlans as $o) {
+            $id = (string)$o->id;
+            $map[$id] = [
+                'outlet_id' => $id,
+                'outlet_name' => $o->name,
+                'address' => trim(implode(', ', array_filter([$o->address, $o->district, $o->province]))),
+                'tier' => $o->tier ?: 'Gold',
+                'segment' => $o->segment ?: 'Mini',
+                'area' => $o->area_id ?: 'GHCM',
+                'latitude' => $o->latitude !== null ? (float)$o->latitude : null,
+                'longitude' => $o->longitude !== null ? (float)$o->longitude : null,
+                'source' => 'TOVISIT_2',
+            ];
+        }
+
+        // 2. Nếu chưa đủ 10 cửa hàng dự phòng, bổ sung thêm cửa hàng active khác từ bảng outlets
+        if (count($map) < 10) {
+            $more = DB::table('outlets as o')
+                ->where('o.is_active', 1)
+                ->when($excludeId !== '', fn($q) => $q->where('o.id', '!=', $excludeId))
+                ->select('o.id', 'o.name', 'o.address', 'o.district', 'o.province', 'o.tier', 'o.segment', 'o.area_id', 'o.latitude', 'o.longitude')
+                ->limit(20)
+                ->get();
+
+            foreach ($more as $o) {
+                $id = (string)$o->id;
+                if (isset($map[$id])) continue;
+                $map[$id] = [
+                    'outlet_id' => $id,
+                    'outlet_name' => $o->name,
+                    'address' => trim(implode(', ', array_filter([$o->address, $o->district, $o->province]))),
+                    'tier' => $o->tier ?: 'Gold',
+                    'segment' => $o->segment ?: 'Mini',
+                    'area' => $o->area_id ?: 'GHCM',
+                    'latitude' => $o->latitude !== null ? (float)$o->latitude : null,
+                    'longitude' => $o->longitude !== null ? (float)$o->longitude : null,
+                    'source' => 'OUTLET_POOL',
+                ];
+                if (count($map) >= 15) break;
+            }
+        }
+
+        return $this->successResponse(array_values($map), 'Lấy danh sách cửa hàng dự phòng thành công.');
+    }
+
+    /**
+     * POST /api/v1/admin/portal/activate-backup
+     * Kích hoạt cửa hàng dự phòng (ToVisit 2) thay thế cho cửa hàng đóng cửa/từ chối
+     */
+    public function activateBackupStore(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'failed_outlet_id' => 'required|string|max:50',
+            'replacement_outlet_id' => 'required|string|max:50',
+            'reason' => 'required|string|max:500',
+            'staff_code' => 'nullable|string|max:100',
+            'staff_name' => 'nullable|string|max:255',
+        ]);
+
+        $replacement = DB::table('outlets')->where('id', $validated['replacement_outlet_id'])->first();
+        if (!$replacement) {
+            return $this->errorResponse('Không tìm thấy cửa hàng thay thế trong hệ thống.', 404);
+        }
+
+        $staffCode = $validated['staff_code'] ?: ($request->user()->username ?? '80704164');
+        $staffName = $validated['staff_name'] ?: ($request->user()->full_name ?? 'KAS Field');
+
+        $exists = DB::table('store_assignments')
+            ->where('outlet_id', $validated['replacement_outlet_id'])
+            ->where('staff_code', $staffCode)
+            ->exists();
+
+        if (!$exists) {
+            DB::table('store_assignments')->insert([
+                'outlet_id' => $validated['replacement_outlet_id'],
+                'staff_code' => $staffCode,
+                'staff_name' => $staffName,
+                'role_code' => 'KAS',
+                'role_name' => 'Key Account Supervisor',
+                'month_year' => (int)date('Ym'),
+                'tovisit_type' => '1',
+                'priority' => 'P1_REPLACE',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        \App\Services\ActivityLogger::log(
+            $request,
+            'REPLACE_OUTLET',
+            'KAS_PORTAL',
+            $validated['failed_outlet_id'],
+            "KAS {$staffCode} kích hoạt cửa hàng dự phòng #{$validated['replacement_outlet_id']} ({$replacement->name}) thay thế cho #{$validated['failed_outlet_id']}. Lý do: {$validated['reason']}."
+        );
+
+        return $this->successResponse([
+            'failed_outlet_id' => $validated['failed_outlet_id'],
+            'replacement_outlet_id' => (string)$replacement->id,
+            'replacement_outlet_name' => $replacement->name,
+        ], "Đã kích hoạt cửa hàng dự phòng #{$replacement->id} ({$replacement->name}) vào tuyến của KAS.");
     }
 
     /**

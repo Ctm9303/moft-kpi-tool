@@ -21,9 +21,15 @@ import {
   Sparkles,
   User,
   KeyRound,
+  Bell,
+  AlertTriangle,
+  Calendar,
+  MessageSquare,
+  Navigation,
+  X,
 } from "lucide-react";
 import { auditStore, HistoryAuditItem } from "@/lib/auditStore";
-import { staffOrgApi } from "@/lib/api";
+import { staffOrgApi, feedbackApi } from "@/lib/api";
 import { ChangePasswordModal } from "@/components/shared/ChangePasswordModal";
 import { useToast } from "@/components/ui/Toast";
 
@@ -34,6 +40,16 @@ interface AssignedOutlet {
   tier: string;
 }
 
+interface PortalNotification {
+  id: string;
+  type: "REJECTED" | "REVISIT" | "FEEDBACK";
+  outletId: string;
+  outletName: string;
+  title: string;
+  message: string;
+  time?: string;
+}
+
 export default function PortalHomePage() {
   const router = useRouter();
   const { success, info } = useToast();
@@ -41,23 +57,81 @@ export default function PortalHomePage() {
   const [userCode, setUserCode] = useState("80704164");
   const [assignedOutlets, setAssignedOutlets] = useState<AssignedOutlet[]>([]);
   const [historyList, setHistoryList] = useState<HistoryAuditItem[]>([]);
+  const [notifications, setNotifications] = useState<PortalNotification[]>([]);
+  const [showNotifPanel, setShowNotifPanel] = useState(false);
+  const [notifSeenCount, setNotifSeenCount] = useState(0);
   const [showHistoryDropdown, setShowHistoryDropdown] = useState(false);
   const [showChangePwd, setShowChangePwd] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const [stats, setStats] = useState({ total: 0, approved: 0, pending: 0, drafts: 0, remaining: 0 });
+  const [stats, setStats] = useState({ total: 0, approved: 0, pending: 0, rejected: 0, drafts: 0, remaining: 0 });
 
-  const refreshData = (outletsSource?: AssignedOutlet[]) => {
+  const buildNotifications = (outlets: AssignedOutlet[], rawFeedbacks: any[] = []) => {
+    const validIds = new Set(outlets.map((o) => o.id));
+    const nameMap = new Map(outlets.map((o) => [o.id, o.name]));
+    const audits = auditStore.getAll();
+    const list: PortalNotification[] = [];
+
+    // 1. Phiếu bị QC Từ chối (REJECTED) -> Ưu tiên cao nhất
+    Object.values(audits).forEach((a) => {
+      if (validIds.size > 0 && !validIds.has(a.outletId)) return;
+      if (a.status === "REJECTED" && !a.replacedByOutletId) {
+        list.push({
+          id: `rej-${a.outletId}`,
+          type: "REJECTED",
+          outletId: a.outletId,
+          outletName: nameMap.get(a.outletId) || a.outletName || `CH #${a.outletId}`,
+          title: "QC từ chối phiếu — Cần sửa & nộp lại",
+          message: a.rejectReason || a.noteText || "Vui lòng kiểm tra lại ảnh trưng bày và số liệu KPI.",
+          time: a.updatedAt,
+        });
+      }
+      if (a.revisitDate) {
+        list.push({
+          id: `rev-${a.outletId}`,
+          type: "REVISIT",
+          outletId: a.outletId,
+          outletName: nameMap.get(a.outletId) || a.outletName || `CH #${a.outletId}`,
+          title: `Lịch hẹn Revisit: ${a.revisitDate}`,
+          message: a.revisitReason || "Quay lại khảo sát điểm bán theo lịch hẹn.",
+          time: a.updatedAt,
+        });
+      }
+    });
+
+    // 2. Phản hồi mới từ Khách hàng (HeiView) hoặc Admin
+    rawFeedbacks
+      .filter((fb) => fb && fb.sender_role !== "KAS")
+      .filter((fb) => validIds.size === 0 || validIds.has(String(fb.outlet_id)))
+      .slice(0, 8)
+      .forEach((fb) => {
+        const oid = String(fb.outlet_id);
+        list.push({
+          id: `fb-${fb.id}`,
+          type: "FEEDBACK",
+          outletId: oid,
+          outletName: nameMap.get(oid) || `CH #${oid}`,
+          title: `${fb.sender_role === "CLIENT" ? "Khách hàng HeiView" : "Admin QC"} (${fb.sender_name || fb.sender_role})`,
+          message: fb.content || "",
+          time: fb.created_at,
+        });
+      });
+
+    setNotifications(list);
+  };
+
+  const refreshData = (outletsSource?: AssignedOutlet[], rawFeedbacks?: any[]) => {
     const list = outletsSource ?? assignedOutlets;
     const validIds = new Set(list.map((o) => o.id));
     const audits = auditStore.getAll();
     const drafts = auditStore.getAllDrafts();
-    const hist = auditStore.getHistoryList().filter((h) => validIds.size === 0 ? false : validIds.has(h.outletId));
+    const hist = auditStore.getHistoryList().filter((h) => (validIds.size === 0 ? false : validIds.has(h.outletId)));
     setHistoryList(hist);
 
     const validAudits = Object.values(audits).filter((a) => validIds.has(a.outletId));
     const validDrafts = Object.values(drafts).filter((d) => validIds.has(d.outletId));
     const approved = validAudits.filter((a) => a.status === "APPROVED").length;
     const pending = validAudits.filter((a) => a.status === "PENDING_QC" || a.status === "DISPUTED").length;
+    const rejected = validAudits.filter((a) => a.status === "REJECTED" && !a.replacedByOutletId).length;
     const draftCount = validDrafts.length;
     const total = list.length;
     const doneCount = approved + pending;
@@ -65,9 +139,15 @@ export default function PortalHomePage() {
       total,
       approved,
       pending,
+      rejected,
       drafts: draftCount,
       remaining: Math.max(0, total - doneCount),
     });
+    if (rawFeedbacks !== undefined) {
+      buildNotifications(list, rawFeedbacks);
+    } else {
+      buildNotifications(list, []);
+    }
   };
 
   useEffect(() => {
@@ -82,10 +162,12 @@ export default function PortalHomePage() {
 
     const loadAll = async () => {
       let liveOutlets: AssignedOutlet[] = [];
+      let liveFeedbacks: any[] = [];
       try {
-        const [storesRes] = await Promise.all([
+        const [storesRes, , fbRes] = await Promise.all([
           staffOrgApi.getPortalMyStores(),
           auditStore.syncFromServer(),
+          feedbackApi.list({}).catch(() => ({ success: false, data: [] })),
         ]);
         if (storesRes.success && Array.isArray(storesRes.data)) {
           liveOutlets = storesRes.data.map((s: any) => ({
@@ -96,15 +178,29 @@ export default function PortalHomePage() {
           }));
           auditStore.pruneDrafts(new Set(liveOutlets.map((o) => o.id)));
         }
+        if (fbRes?.success) {
+          if (Array.isArray(fbRes.data?.items)) {
+            liveFeedbacks = fbRes.data.items;
+          } else if (Array.isArray(fbRes.data)) {
+            liveFeedbacks = fbRes.data;
+          }
+        }
       } catch {
         liveOutlets = [];
       }
       setAssignedOutlets(liveOutlets);
-      refreshData(liveOutlets);
+      refreshData(liveOutlets, liveFeedbacks);
     };
 
     loadAll();
-    const handler = () => loadAll();
+    const handler = (e?: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail?.synced) {
+        refreshData();
+        return;
+      }
+      loadAll();
+    };
     window.addEventListener("moft_audit_updated", handler);
     window.addEventListener("focus", handler);
     return () => {
@@ -188,6 +284,22 @@ export default function PortalHomePage() {
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              onClick={() => {
+                setShowNotifPanel((v) => !v);
+                setNotifSeenCount(notifications.length);
+              }}
+              title="Trung tâm thông báo (QC từ chối, Revisit, Phản hồi)"
+              className="relative p-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white transition cursor-pointer"
+            >
+              <Bell className="w-4 h-4" />
+              {notifications.length > 0 && notifications.length > notifSeenCount && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-extrabold flex items-center justify-center shadow-xs">
+                  {notifications.length > 9 ? "9+" : notifications.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => setShowChangePwd(true)}
               title="Đổi mật khẩu cá nhân"
               className="p-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-amber-200 transition cursor-pointer"
@@ -244,6 +356,99 @@ export default function PortalHomePage() {
           MAIN BODY: CỬA HÀNG ƯU TIÊN + 4 CHỨC NĂNG THỰC TẾ + LỊCH SỬ XỔ XUỐNG
       ===================================================================== */}
       <main className="p-4 space-y-4 flex-1">
+        {/* TRUNG TÂM THÔNG BÁO (QC TỪ CHỐI • LỊCH REVISIT • PHẢN HỒI HEIVIEW/ADMIN) */}
+        {showNotifPanel && (
+          <div className="bg-white border border-emerald-200 rounded-2xl shadow-md overflow-hidden">
+            <div className="px-3.5 py-2.5 bg-emerald-50 border-b border-emerald-100 flex items-center justify-between">
+              <span className="text-xs font-extrabold text-emerald-900 flex items-center gap-1.5">
+                <Bell className="w-3.5 h-3.5 text-emerald-700" />
+                Thông báo tác nghiệp ({notifications.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowNotifPanel(false)}
+                className="p-1 rounded-lg hover:bg-emerald-100 text-emerald-700 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {notifications.length === 0 ? (
+              <div className="p-4 text-center text-xs text-slate-400">
+                Hiện chưa có thông báo mới (phiếu bị từ chối, lịch Revisit hoặc phản hồi từ khách hàng).
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
+                {notifications.map((n) => (
+                  <Link
+                    key={n.id}
+                    href={`/portal/tasks/${n.outletId}`}
+                    onClick={() => setShowNotifPanel(false)}
+                    className="p-3 flex items-start gap-2.5 hover:bg-slate-50 transition"
+                  >
+                    <div
+                      className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                        n.type === "REJECTED"
+                          ? "bg-rose-100 text-rose-600"
+                          : n.type === "REVISIT"
+                          ? "bg-purple-100 text-purple-600"
+                          : "bg-blue-100 text-blue-600"
+                      }`}
+                    >
+                      {n.type === "REJECTED" ? (
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                      ) : n.type === "REVISIT" ? (
+                        <Calendar className="w-3.5 h-3.5" />
+                      ) : (
+                        <MessageSquare className="w-3.5 h-3.5" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[11px] font-extrabold text-slate-900 truncate">
+                        {n.outletName} <span className="font-mono text-emerald-700">#{n.outletId}</span>
+                      </div>
+                      <div
+                        className={`text-[10px] font-bold mt-0.5 ${
+                          n.type === "REJECTED"
+                            ? "text-rose-600"
+                            : n.type === "REVISIT"
+                            ? "text-purple-700"
+                            : "text-blue-700"
+                        }`}
+                      >
+                        {n.title}
+                      </div>
+                      <p className="text-[11px] text-slate-600 line-clamp-2 mt-0.5">{n.message}</p>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-slate-400 shrink-0 self-center" />
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Cảnh báo khẩn nếu có phiếu bị QC từ chối (REJECTED -> Sửa & Nộp lại) */}
+        {stats.rejected > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowNotifPanel(true)}
+            className="w-full text-left bg-rose-50 border border-rose-300 rounded-2xl p-3 flex items-center justify-between gap-2 shadow-xs hover:bg-rose-100/70 transition cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-xs font-extrabold text-rose-900">
+                  Có {stats.rejected} phiếu khảo sát bị QC từ chối!
+                </div>
+                <div className="text-[11px] text-rose-700">Nhấn để xem lý do từ chối và mở sửa &amp; nộp lại ngay</div>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-rose-600 shrink-0" />
+          </button>
+        )}
+
         {/* Cảnh báo nhanh nếu còn bản nháp chưa lưu */}
         {stats.drafts > 0 && (
           <button
@@ -351,6 +556,19 @@ export default function PortalHomePage() {
               <div>
                 <div className="text-xs font-extrabold text-slate-800">Quét AI</div>
                 <div className="text-[11px] text-slate-500">YOLO26 10 nhãn</div>
+              </div>
+            </Link>
+
+            <Link
+              href="/portal/tasks?optimize=1"
+              className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-xs hover:border-sky-400 hover:shadow-md transition flex items-center gap-3"
+            >
+              <div className="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                <Navigation className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-xs font-extrabold text-slate-800">Lộ trình GPS</div>
+                <div className="text-[11px] text-slate-500">Tối ưu quãng đường</div>
               </div>
             </Link>
 
